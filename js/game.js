@@ -404,6 +404,7 @@ export class Game {
     mesh.lookAt(_v.copy(mesh.position).add(d));
     this.scene.add(mesh);
     this.muzzleFlash(team);
+    if (team !== this.me) this.flash(mesh.position, TEAM_COL[team], 0.9);
     this.projs.push({ team, pos: o.clone().addScaledVector(d, 0.6), vis, dir: d.clone(), trav: 0.6, mode: pl.kind === 'air' ? 'air' : 'hit', len: pl.dist, poseDist, wall, mesh, core, trail, auth, bt });
   }
   updateProjs(dt) {
@@ -687,6 +688,15 @@ export class Game {
     } else if (kind === 'immune') { this.flash(pos, 0xffd04a, 1.4); this.sound3d('dry', pos); }
     else if (kind === 'fizzle') this.flash(pos, 0x888888, 0.8);
   }
+  // nuage de poussière à l'atterrissage
+  dust(pos, k) {
+    for (let i = 0; i < 8; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: 0xd8d2c8, transparent: true, opacity: 0.5 * k, depthWrite: false }));
+      const a = i / 8 * Math.PI * 2; s.position.set(pos.x + Math.cos(a) * 0.3, pos.y + 0.1, pos.z + Math.sin(a) * 0.3); s.scale.setScalar(0.5);
+      s.userData = { t: 0.5, s: 0.5 + k, dust: new THREE.Vector3(Math.cos(a) * 2.2 * k, 0.4, Math.sin(a) * 2.2 * k) };
+      this.scene.add(s); this.flashes.push(s);
+    }
+  }
   flash(pos, col, size) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     s.position.copy(pos); s.scale.setScalar(size); s.userData = { t: 0.3, s: size };
@@ -751,7 +761,7 @@ export class Game {
     if (st.phase !== 'count') me.step(dt, this.world);
     if (me.jumped) { me.jumped = false; sfx.jump(); }
     if (me.bounced) { me.bounced = false; sfx.bounce?.(); }
-    if (!wasGround && me.onGround && vy < -6) sfx.land();
+    if (!wasGround && me.onGround && vy < -6) { sfx.land(); this.dust(me.pos, Math.min(1, -vy / 18)); }
     this.weapon = input.weapon || 0;
     const swapping = this.gunSwap > 0.15 || this.weapon !== this.shownWeapon;
     this.btype = input.btype || 0;
@@ -897,6 +907,7 @@ export class Game {
     this.ring.visible = R < 60; if (this.ring.visible) { this.ring.scale.set(R, 1, R); this.ring.position.y = 0; this.ring.material.opacity = 0.12 + Math.sin(performance.now() / 150) * 0.05; }
     // éclats
     for (let i = this.flashes.length - 1; i >= 0; i--) { const f = this.flashes[i]; f.userData.t -= dt;
+      if (f.userData.dust) { f.position.addScaledVector(f.userData.dust, dt); const k = Math.max(0, f.userData.t / 0.5); f.scale.setScalar(f.userData.s * (1.6 - k)); f.material.opacity = 0.45 * k; if (f.userData.t <= 0) { this.scene.remove(f); this.flashes.splice(i, 1); } continue; }
       if (f.userData.beam) { f.material.opacity = Math.max(0, f.userData.t / f.userData.life) * 0.9; if (f.userData.t <= 0) { this.scene.remove(f); f.geometry.dispose(); this.flashes.splice(i, 1); } continue; } const k = f.userData.t / 0.3; f.scale.setScalar(f.userData.s * (1.6 - k * 0.6)); f.material.opacity = Math.max(0, k); if (f.userData.t <= 0) { this.scene.remove(f); this.flashes.splice(i, 1); } }
     // décor
     const t = performance.now() / 1000;

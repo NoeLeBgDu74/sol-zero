@@ -147,7 +147,7 @@ addEventListener('wheel', e => {
 function lock() { initAudio(); setVolume(settings.vol); if (isTouch) { $('clickTo').classList.add('hide'); return; } canvas.requestPointerLock?.(); }
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
-  if (game) $('clickTo').classList.toggle('hide', locked);
+  if (game) $('clickTo').classList.toggle('hide', locked || game.state.phase === 'over');
 });
 $('bResume').onclick = () => lock();
 $('bQuit').onclick = () => quit();
@@ -211,7 +211,9 @@ $('bJoin').onclick = async () => {
 
 // ---------- boucle ----------
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); game?.resize(innerWidth, innerHeight); });
-let last = performance.now();
+let last = performance.now(), wasOver = false;
+$('bRematch').onclick = () => { game?.restart(); if (game?.auth) lock(); };
+$('bMenu').onclick = () => quit();
 const idleCam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 let idleGame = null;
 // ---------- tactile (téléphone / tablette) ----------
@@ -301,6 +303,11 @@ function frame(now) {
     game.update(dt, input);
     input.mdx = 0; input.mdy = 0;
     game.render();
+    // fin de match : libérer la souris et proposer Revanche / Menu
+    const over = game.state.phase === 'over';
+    if (over && !wasOver && document.pointerLockElement) document.exitPointerLock();
+    if (over !== wasOver) { $('overBtns').classList.toggle('hide', !over); $('clickTo').classList.add('hide'); $('bRematch').textContent = game.auth ? 'Revanche' : 'Demander la revanche'; }
+    wasOver = over;
     $('net').textContent = net ? (net.conn ? `En ligne · ${net.ping} ms` : 'Hors ligne') : 'Entraînement';
   } else {
     // fond animé du menu : arène vide qui tourne
