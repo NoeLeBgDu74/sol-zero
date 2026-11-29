@@ -157,11 +157,17 @@ export class Game {
   }
   onRoundEnd(winner, over) {
     if (winner === this.me) sfx.win(); else sfx.lose();
+    const box = $('stats');
+    if (over) {
+      const S = this.stats, row = (lab, k) => `<tr><td>${S[1][k]}</td><th>${lab}</th><td>${S[2][k]}</td></tr>`;
+      box.innerHTML = `<table><tr><td class="c1">${this.names[1]}</td><th></th><td class="c2">${this.names[2]}</td></tr>${row('blocs posés', 'built')}${row('blocs effacés', 'erased')}${row('tirs au but', 'hits')}</table>`;
+      box.classList.remove('hide');
+    } else box.classList.add('hide');
     this.showMsg(over ? (winner === this.me ? 'VICTOIRE' : 'DÉFAITE') : (winner === this.me ? 'MANCHE GAGNÉE' : 'MANCHE PERDUE'),
       over ? `${this.state.score[1]} – ${this.state.score[2]}` + (this.auth ? ' · Entrée pour rejouer' : ' · en attente de l’hôte') : `${this.names[3 - winner]} est tombé dans le vide`, winner === this.me ? 'good' : 'bad');
   }
-  restart() { if (!this.auth || this.state.phase !== 'over') return; this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
-  sendState() { if (this.net && this.auth) this.net.send({ t: 'st', s: this.state }); }
+  restart() { if (!this.auth || this.state.phase !== 'over') return; $('stats').classList.add('hide'); this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
+  sendState() { if (this.net && this.auth) this.net.send({ t: 'st', s: this.state, stats: this.stats }); }
 
   // ---------- tirs ----------
   plan(team, o, d, poseDist) {
@@ -467,8 +473,8 @@ export class Game {
         case 'b': if (!this.auth) { for (const [k, v] of m.c) this.world.setKey(k, v); this.applyFx(m.fx, m.at, m.team, m.c); } break;
         case 'grid': if (!this.auth) this.world.load(m.list); break;
         case 'erode': if (!this.auth) for (const [k, v] of m.c) { this.world.setKey(k, 0); const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, 3); } break;
-        case 'spawn': if (!this.auth) { const p = this.players[this.me]; p.spawn(START_CELLS[this.me], START_YAW[this.me]); p.ammo = RULES.ammoMax; this.fellSent = false; this.projs.forEach(q => this.scene.remove(q.mesh)); this.projs = []; this.hideMsg(); } break;
-        case 'st': if (!this.auth) { const prev = this.state.phase, prevScore = this.state.score[1] + this.state.score[2]; this.state = m.s; if ((m.s.phase === 'end' || m.s.phase === 'over') && (prev !== m.s.phase || prevScore !== m.s.score[1] + m.s.score[2])) this.onRoundEnd(m.s.winner, m.s.phase === 'over'); } break;
+        case 'spawn': if (!this.auth) { $('stats').classList.add('hide'); const p = this.players[this.me]; p.spawn(START_CELLS[this.me], START_YAW[this.me]); p.ammo = RULES.ammoMax; this.fellSent = false; this.projs.forEach(q => this.scene.remove(q.mesh)); this.projs = []; this.hideMsg(); } break;
+        case 'st': if (!this.auth) { if (m.stats) this.stats = m.stats; const prev = this.state.phase, prevScore = this.state.score[1] + this.state.score[2]; this.state = m.s; if ((m.s.phase === 'end' || m.s.phase === 'over') && (prev !== m.s.phase || prevScore !== m.s.score[1] + m.s.score[2])) this.onRoundEnd(m.s.winner, m.s.phase === 'over'); } break;
         case 'push': this.players[this.me].push(...m.v); this.shake = 0.35; sfx.hit(); break;
         case 'fx': if (!this.auth) this.applyFx(m.kind, m.at, m.team); break;
         case 'fell': if (this.auth && this.state.phase === 'play') this.endRound(this.me); break;
