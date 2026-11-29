@@ -16,7 +16,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 // ---------- réglages ----------
 const store = { get(k, d) { try { const v = localStorage.getItem('solzero_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('solzero_' + k, JSON.stringify(v)); } catch (e) { } } };
-const settings = { invY: store.get('invY', false), xcol: store.get('xcol', '#ffffff'), voice: store.get('voice', true), music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
+const settings = { blockStyle: store.get('blockStyle', 'neon'), invY: store.get('invY', false), xcol: store.get('xcol', '#ffffff'), voice: store.get('voice', true), music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
 $('name').value = settings.name;
 for (const k of ['sens', 'fov', 'vol']) {
   const el = $(k), lab = $(k + 'V');
@@ -32,6 +32,7 @@ function applyQuality() {
 }
 $('quality').value = settings.quality;
 $('music').checked = settings.music;
+$('blockStyle').value = settings.blockStyle; $('blockStyle').onchange = () => { settings.blockStyle = $('blockStyle').value; store.set('blockStyle', settings.blockStyle); };
 $('invY').checked = settings.invY; $('invY').onchange = () => { settings.invY = $('invY').checked; store.set('invY', settings.invY); };
 $('xcol').value = settings.xcol; document.documentElement.style.setProperty('--xcol', settings.xcol);
 $('xcol').oninput = () => { settings.xcol = $('xcol').value; store.set('xcol', settings.xcol); document.documentElement.style.setProperty('--xcol', settings.xcol); };
@@ -160,7 +161,7 @@ function start(mode, opts = {}) {
   $('hud').classList.remove('hide');
   const tuto = !store.get('tutoDone', false); if (tuto) store.set('tutoDone', true);
   const rules = { winScore: +$('rWin').value, erosionStart: +$('rEro').value, gameMode: $('rMode').value, arena: $('rArena').value };
-  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, skin: profile.skin, onMatchEnd, music: settings.music, ...rules, ...opts });
+  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, skin: profile.skin, onMatchEnd, music: settings.music, blockStyle: settings.blockStyle, ...rules, ...opts });
   window.__game = game;
   const me = game.me;
   document.documentElement.style.setProperty('--me', me === 1 ? 'var(--c1)' : 'var(--c2)');

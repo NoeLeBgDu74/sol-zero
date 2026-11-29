@@ -54,6 +54,36 @@ function skinPattern(g, base, skin) {
   else if (skin === 4) { g.save(); g.strokeStyle = hex; g.globalAlpha = 0.6; g.lineWidth = 2; for (let i = 0; i < 9; i++) { let x = 14 + Math.random() * 100, y = 14 + Math.random() * 100; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 3; k++) { if (Math.random() < 0.5) x += (Math.random() - 0.5) * 60; else y += (Math.random() - 0.5) * 60; x = Math.max(14, Math.min(114, x)); y = Math.max(14, Math.min(114, y)); g.lineTo(x, y); } g.stroke(); g.fillStyle = hex; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } g.restore(); }
   else if (skin === 5) { const gr = g.createLinearGradient(0, 0, 128, 128); gr.addColorStop(0, 'rgba(255,215,110,.55)'); gr.addColorStop(0.5, 'rgba(255,245,200,.2)'); gr.addColorStop(1, 'rgba(200,140,40,.55)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
 }
+// Style réaliste : béton peint, éclats, traces d'usure (texture 256 + carte de relief)
+function realTex(col, starter, skin = 0) {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+  const base = new THREE.Color(col).lerp(new THREE.Color(0x707070), starter ? 0.1 : 0.62).multiplyScalar(0.4);
+  if (starter) base.set(0xb08a3a);
+  g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, N, N);
+  // grain du béton
+  const img = g.getImageData(0, 0, N, N), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 34 + (Math.sin(i * 0.0007) * 6); d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(img, 0, 0);
+  // taches et coulures
+  for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(30,25,20,${Math.random() * 0.12})`; g.beginPath(); g.arc(Math.random() * N, Math.random() * N, 6 + Math.random() * 28, 0, 7); g.fill(); }
+  for (let i = 0; i < 6; i++) { const x = Math.random() * N; const gr = g.createLinearGradient(0, 0, 0, N); gr.addColorStop(0, 'rgba(0,0,0,.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 2 + Math.random() * 4, N * (0.3 + Math.random() * 0.6)); }
+  if (skin) { g.save(); g.scale(2, 2); skinPattern(g, new THREE.Color(col).multiplyScalar(0.8), skin); g.restore(); }
+  // arêtes écaillées (peinture partie, béton gris dessous)
+  g.strokeStyle = 'rgba(150,145,138,.9)'; g.lineWidth = 7; g.strokeRect(3, 3, N - 6, N - 6);
+  for (let i = 0; i < 40; i++) { const side = Math.random() * 4 | 0, t = Math.random() * N, w = 4 + Math.random() * 14; g.fillStyle = 'rgba(140,135,128,.95)'; if (side === 0) g.fillRect(t, 0, w, 6 + Math.random() * 8); else if (side === 1) g.fillRect(t, N - 10, w, 10); else if (side === 2) g.fillRect(0, t, 8, w); else g.fillRect(N - 9, t, 9, w); }
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(1, 1, N - 2, N - 2);
+  // fissures fines
+  g.strokeStyle = 'rgba(20,18,16,.35)'; g.lineWidth = 1;
+  for (let i = 0; i < 3; i++) { let x = Math.random() * N, y = Math.random() * N; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - 0.5) * 40; y += (Math.random() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function bumpTex() {
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+  const img = g.createImageData(N, N), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const v = 128 + (Math.random() - 0.5) * 70; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  g.putImageData(img, 0, 0); g.strokeStyle = '#303030'; g.lineWidth = 6; g.strokeRect(0, 0, N, N);
+  return new THREE.CanvasTexture(c);
+}
 function blockTex(col, starter, skin = 0) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -78,7 +108,8 @@ function glowTex(col, starter) {
 }
 
 export class World {
-  constructor(scene) {
+  constructor(scene, style = 'neon') {
+    this.style = style;
     this.scene = scene;
     this.cells = new Map(); // key -> team (1|2) + 4 si bloc de départ
     this.born = new Map(); // key -> instant d'apparition (animation)
@@ -87,7 +118,9 @@ export class World {
     this.meshes = {};
     for (const [team, starter] of [[1, 0], [2, 0], [1, 1], [2, 1]]) {
       const col = TEAM_COL[team];
-      const mat = new THREE.MeshStandardMaterial({ map: blockTex(col, starter), emissive: 0xffffff, emissiveMap: glowTex(col, starter), emissiveIntensity: starter ? 1.2 : 0.9, roughness: 0.55, metalness: 0.1 });
+      const mat = style === 'real'
+        ? new THREE.MeshStandardMaterial({ map: realTex(col, starter), bumpMap: bumpTex(), bumpScale: 1.2, roughness: starter ? 0.4 : 0.88, metalness: starter ? 0.75 : 0.02, emissive: col, emissiveMap: glowTex(col, starter), emissiveIntensity: starter ? 0.5 : 0.12 })
+        : new THREE.MeshStandardMaterial({ map: blockTex(col, starter), emissive: 0xffffff, emissiveMap: glowTex(col, starter), emissiveIntensity: starter ? 1.2 : 0.9, roughness: 0.55, metalness: 0.1 });
       const m = new THREE.InstancedMesh(geo, mat, starter ? 4 : 4000);
       m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
       scene.add(m); this.meshes[team + starter * 4] = m;
@@ -116,7 +149,7 @@ export class World {
   }
   setSkin(team, skin) {
     const m = this.meshes[team]; if (!m || m.userData.skin === skin) return;
-    m.userData.skin = skin; m.material.map?.dispose(); m.material.map = blockTex(TEAM_COL[team], 0, skin); m.material.needsUpdate = true;
+    m.userData.skin = skin; m.material.map?.dispose(); m.material.map = this.style === 'real' ? realTex(TEAM_COL[team], 0, skin) : blockTex(TEAM_COL[team], 0, skin); m.material.needsUpdate = true;
   }
   clear() { this.cells.clear(); this.born.clear(); this.dirty = true; }
   get(x, y, z) { return this.cells.get(key(x, y, z)) || 0; }

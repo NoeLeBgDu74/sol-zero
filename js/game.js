@@ -42,7 +42,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(opts.fov || 80, innerWidth / innerHeight, 0.05, 900);
     this.camera.rotation.order = 'YXZ';
     this.buildEnv();
-    this.world = new World(this.scene);
+    this.world = new World(this.scene, opts.blockStyle || 'neon');
     this.world.animate = mode !== 'menu';
     this.players = { 1: new Player(1), 2: new Player(2) };
     for (const t of [1, 2]) { this.players[t].ammo = RULES.ammoMax; this.players[t].cd = 0; }
