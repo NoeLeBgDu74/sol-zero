@@ -104,6 +104,17 @@ export function buildGun(wid, team) {
     scope(g, 0.1, -0.07, 0.24, 0.026);
     for (const s of [-1, 1]) add(g, cylZ(0.006, 0.006, 0.14).rotateX(0.9), M.dark, s * 0.03, -0.1, -0.5); // bipied
     muzzle.set(0, 0.012, -0.72);
+  } else if (wid === 5) { // Aimant : électroaimant en U
+    add(g, rb(0.065, 0.085, 0.28, 0.012), M.gunmetal, 0, 0, -0.04);
+    add(g, cylZ(0.03, 0.03, 0.14), M.dark, 0, 0.01, -0.24);
+    for (let i = 0; i < 4; i++) add(g, new THREE.TorusGeometry(0.036, 0.01, 8, 20), M.copper, 0, 0.01, -0.2 - i * 0.025);
+    const red = new THREE.MeshStandardMaterial({ color: 0xc8202a, metalness: 0.4, roughness: 0.35 });
+    const u = add(g, new THREE.TorusGeometry(0.06, 0.022, 10, 24, Math.PI), red, 0, 0.01, -0.36, Math.PI / 2, 0, 0);
+    for (const sx of [-1, 1]) { add(g, rb(0.045, 0.045, 0.06, 0.006), red, sx * 0.06, 0.01, -0.39); add(g, rb(0.046, 0.046, 0.025, 0.004), M.steel, sx * 0.06, 0.01, -0.43); }
+    cell = add(g, new THREE.SphereGeometry(0.018, 12, 10), glow(team), 0, 0.06, -0.06);
+    add(g, rb(0.05, 0.065, 0.17, 0.012), M.polymer, 0, -0.01, 0.18);
+    grip(g, 0.06); trigger(g, -0.01); rail(g, 0.12, 0.05, -0.04);
+    muzzle.set(0, 0.01, -0.45);
   } else { // Grappin : lanceur à harpon et bobine
     add(g, rb(0.06, 0.08, 0.28, 0.01), M.gunmetal, 0, 0, -0.04);
     add(g, cylZ(0.028, 0.028, 0.3), M.dark, 0, 0.01, -0.3);

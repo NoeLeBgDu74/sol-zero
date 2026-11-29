@@ -83,7 +83,7 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.code);
   if (!game) return;
-  if (e.code.startsWith('Digit')) { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) input.weapon = n; }
+  if (e.code.startsWith('Digit')) { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) input.weapon = n; const c = { Digit7: 0, Digit8: 1, Digit9: 2, Digit0: 3 }[e.code]; if (c != null) game.chat(c); }
   if (e.code === 'KeyR') input.poseDist = Math.min(10, input.poseDist + 1);
   if (e.code === 'KeyF') input.poseDist = Math.max(2, input.poseDist - 1);
   if (e.code === 'Enter') game.restart();

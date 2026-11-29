@@ -151,6 +151,7 @@ export class Bot {
     if (dist < 8 && r < 0.25 + lv * 0.1) return 'blast';
     if (dist > 12 && r < 0.12 + lv * 0.05) return 'bomb';
     if (r < 0.45) return 'under';
+    if (lv >= 2 && dist > 8 && r < 0.62 && r > 0.55) return 'magnet';
     if (lv >= 1 && r < 0.55) return 'rail';
     return 'shot';
   }

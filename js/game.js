@@ -16,6 +16,7 @@ export const WEAPONS = [
   { id: 'bomb', name: 'Bombe', icon: '●', cost: 6, cd: 1.0, desc: 'Lancer en cloche · efface les blocs ennemis autour' },
   { id: 'rail', name: 'Rail', icon: '━', cost: 5, cd: 1.1, desc: 'Rayon 45 m · efface jusqu’à 3 blocs ennemis alignés (ne pousse pas)' },
   { id: 'hook', name: 'Grappin', icon: '⚓', cost: 3, cd: 0.8, desc: 'S’accroche à un bloc (30 m) et te tire dessus' },
+  { id: 'magnet', name: 'Aimant', icon: '🧲', cost: 5, cd: 1.4, desc: 'Attire l’adversaire vers toi (30 m)… au-dessus du vide' },
 ];
 // Ambiances : une par manche (même ordre chez les deux joueurs)
 const THEMES = [
@@ -24,6 +25,7 @@ const THEMES = [
   { name: 'Nuit néon', top: 0x02030a, mid: 0x4a1478, low: 0x170a36, bot: 0x000000, fog: 0x1c0e38, hemiS: 0x7a6cff, hemiG: 0x200a30, hemiI: 0.55, sun: 0x9fb2ff, sunI: 1.0, sunDir: [0.3, 0.35, 0.8], cloud: [0.78, 0.5, 0.45], exp: 1.25 },
   { name: 'Orage', top: 0x1a2027, mid: 0x5e6a75, low: 0x2b3138, bot: 0x06080a, fog: 0x48525b, hemiS: 0xc8d4e0, hemiG: 0x20262c, hemiI: 0.8, sun: 0xd2dce6, sunI: 1.1, sunDir: [0.2, 0.5, -0.8], cloud: [0.58, 0.08, 0.55], exp: 1.1, storm: true },
 ];
+export const QUICK = ['GG 👏', 'Viens si t’es cap !', 'Bien joué', 'Oups 😅'];
 const BOMB_V = 22, BOMB_UP = 5, BOMB_G = 18;
 const START_YAW = { 1: -Math.PI / 2, 2: Math.PI / 2 };
 const $ = id => document.getElementById(id);
@@ -52,7 +54,7 @@ export class Game {
     this.viewCam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.01, 10);
     this.gun = new THREE.Group(); this.viewScene.add(this.gun);
     this.viewScene.environment = this.scene.environment;
-    this.viewGuns = [0, 1, 2, 3, 4].map(w => { const m = buildGun(w, this.me); m.group.visible = w === 0; this.gun.add(m.group); return m; });
+    this.viewGuns = WEAPONS.map((_, w) => { const m = buildGun(w, this.me); m.group.visible = w === 0; this.gun.add(m.group); return m; });
     this.hands = buildHands(); this.gun.add(this.hands); this.gun.scale.setScalar(0.62);
     this.gunSwap = 0; this.shownWeapon = 0;
     this.gun.userData.core = { material: { set emissiveIntensity(v) { } } }; this.gun.userData.cube = new THREE.Object3D();
@@ -221,7 +223,7 @@ export class Game {
   }
   causeText(winner) {
     const L = 3 - winner, lh = this.lastHit[L], W = this.names[winner], N = this.names[L];
-    if (lh && this.clock - lh.t < 5) return ({ tir: `${W} a poussé ${N} dans le vide`, souffle: `${W} a soufflé ${N} d’un coup de Pousseur`, bombe: `${W} a fait sauter ${N}`, sol: `${W} a effacé le sol sous ${N}` })[lh.kind] || `${N} est tombé`;
+    if (lh && this.clock - lh.t < 5) return ({ tir: `${W} a poussé ${N} dans le vide`, souffle: `${W} a soufflé ${N} d’un coup de Pousseur`, bombe: `${W} a fait sauter ${N}`, sol: `${W} a effacé le sol sous ${N}`, aimant: `${W} a aspiré ${N} dans le vide` })[lh.kind] || `${N} est tombé`;
     if (this.state.R < 90) return `${N} a été avalé par l’érosion`;
     return `${N} est tombé tout seul`;
   }
@@ -414,7 +416,7 @@ export class Game {
     }
     if (W.id === 'blast') { const h = this.world.raycast(o, d, 3.2); if (h) p.push(-d.x * 9, Math.max(0, -d.y) * 14, -d.z * 9); }
     this.weaponFx(team, wid, o, d);
-    if (team === this.me) this.recoil = W.id === 'rail' ? 2 : W.id === 'blast' ? 1.8 : 1.2;
+    if (team === this.me) this.recoil = W.id === 'rail' ? 2 : W.id === 'blast' || W.id === 'magnet' ? 1.8 : 1.2;
     if (this.auth) { this.resolveWeapon(team, wid, o, d); if (this.net) this.net.send({ t: 'usefx', team, w: wid, o: o.toArray(), d: d.toArray() }); }
     else this.net.send({ t: 'use', w: wid, o: o.toArray(), d: d.toArray() });
     return true;
@@ -432,7 +434,14 @@ export class Game {
     const W = WEAPONS[wid], col = TEAM_COL[team];
     const start = this.muzzleFor(team, o, d);
     if (W.id !== 'bomb') this.muzzleFlash(team);
-    if (W.id === 'rail' || W.id === 'hook') {
+    if (W.id === 'magnet') {
+      const foe = this.players[3 - team], fb = foe.box();
+      const h = this.world.raycast(o, d, 30), ph = rayBox(o, d, fb.min, fb.max, 30);
+      const dist = ph != null && (!h || ph < h.dist) ? ph : h ? h.dist : 30;
+      const end = o.clone().addScaledVector(d, dist);
+      for (let i = 0; i < 3; i++) this.beam(start, end, 0xc77dff, 0.03 + i * 0.03, 0.25 + i * 0.1);
+      this.flash(end, 0xc77dff, 2);
+    } else if (W.id === 'rail' || W.id === 'hook') {
       const maxD = W.id === 'rail' ? 45 : 30;
       const h = this.world.raycast(o, d, maxD);
       const end = o.clone().addScaledVector(d, h ? h.dist : maxD);
@@ -443,7 +452,7 @@ export class Game {
     } else if (W.id === 'bomb') {
       this.spawnBomb(team, o.clone().addScaledVector(d, 0.8).add(new THREE.Vector3(0, -0.15, 0)), d, this.auth, start);
     }
-    const snd = W.id === 'rail' ? 'rail' : W.id === 'blast' ? 'blast' : W.id === 'hook' ? 'hook' : 'wall';
+    const snd = W.id === 'rail' ? 'rail' : W.id === 'blast' ? 'blast' : W.id === 'hook' ? 'hook' : W.id === 'magnet' ? 'magnet' : 'wall';
     if (team === this.me) sfx[snd]?.(); else this.sound3d(snd, o);
   }
   beam(a, b, col, w, life) {
@@ -502,6 +511,13 @@ export class Game {
         this.applyPush(foeT, v.x / hl * k, 6.5, v.z / hl * k, 'souffle');
         this.fx('hit', foe.pos.clone().setY(foe.pos.y + 1).toArray(), team); this.stats[team].hits++;
       }
+    } else if (W.id === 'magnet') {
+      const fb = foe.box(), ph = rayBox(o, d, fb.min, fb.max, 30), bh = this.world.raycast(o, d, 30);
+      if (ph != null && (!bh || ph < bh.dist)) {
+        const v = o.clone().sub(foe.pos), hl = Math.hypot(v.x, v.z) || 1;
+        this.applyPush(foeT, v.x / hl * 13, 3.5, v.z / hl * 13, 'aimant');
+        this.fx('hit', foe.pos.clone().setY(foe.pos.y + 1).toArray(), team); this.stats[team].hits++;
+      }
     } else if (W.id === 'rail') {
       const pos = o.clone(); let rem = 45, pierced = 0; const changes = [];
       while (rem > 0) {
@@ -558,6 +574,8 @@ export class Game {
       if (Math.hypot(p.pos.x - o.pos.x, p.pos.y + 0.9 - o.pos.y, p.pos.z - o.pos.z) < 1.4) { this.takeOrb(o.id, t2); if (this.net) this.net.send({ t: 'orbT', id: o.id, team: t2 }); break; }
     }
   }
+  chat(i) { if (!this.chatT || performance.now() - this.chatT > 1200) { this.chatT = performance.now(); this.showChat(this.me, i); if (this.net) this.net.send({ t: 'chat', i }); } }
+  showChat(team, i) { const msg = QUICK[i]; if (!msg) return; sfx.chat(); this.toast(`${team === this.me ? 'Toi' : this.names[team]} : ${msg}`); }
   toast(txt) { const el = $('toast'); el.textContent = txt; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
   shielded() { return this.state.phase !== 'play' || this.state.t < RULES.shield; }
   applyPush(team, x, y, z, kind = 'tir') {
@@ -624,6 +642,7 @@ export class Game {
         case 'fell': if (this.auth && this.state.phase === 'play') this.endRound(this.me); break;
         case 'hello': if (this.auth) { this.names[2] = m.name || 'Joueur 2'; this.skins[2] = m.skin | 0; this.world.setSkin(2, this.skins[2]); this.net.send({ t: 'names', n: this.names, sk: this.skins }); this.newRound(true); } break;
         case 'names': this.names = m.n; if (m.sk) { this.skins = m.sk; this.world.setSkin(1, m.sk[1]); this.world.setSkin(2, m.sk[2]); } break;
+        case 'chat': this.showChat(this.foe, m.i); break;
         case 'orb': if (!this.auth) this.spawnOrb(m.id, m.pos); break;
         case 'orbT': if (!this.auth) this.takeOrb(m.id, m.team); break;
       }
