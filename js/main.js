@@ -106,7 +106,7 @@ function start(mode, opts = {}) {
   $('clickTo').classList.remove('hide');
 }
 function quit(msg) {
-  game = null; window.__game = null;
+  game?.dispose(); game = null; window.__game = null;
   if (net) { net.off(); net.leave(); net = null; }
   if (document.pointerLockElement) document.exitPointerLock();
   $('hud').classList.add('hide'); $('clickTo').classList.add('hide'); $('lobby').classList.add('hide');
@@ -149,9 +149,34 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ga
 let last = performance.now();
 const idleCam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 let idleGame = null;
+// ---------- manette (Gamepad API) ----------
+const pad = { prev: {}, active: false };
+function readPad(dt) {
+  const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected);
+  if (!gp) { pad.active = false; return null; }
+  const dz = v => Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85;
+  const b = i => !!gp.buttons[i]?.pressed, t = i => gp.buttons[i]?.value || 0;
+  const edge = i => { const p = b(i) && !pad.prev[i]; return p; };
+  const lx = dz(gp.axes[0] || 0), ly = dz(gp.axes[1] || 0), rx = dz(gp.axes[2] || 0), ry = dz(gp.axes[3] || 0);
+  const any = lx || ly || rx || ry || gp.buttons.some(x => x.pressed);
+  if (any) pad.active = true;
+  if (!pad.active) return null;
+  const zk = game && game.zoom > 0.5 ? (game.shownWeapon === 3 ? 0.35 : 0.7) : 1;
+  const sens = 3.2 * settings.sens * zk;
+  input.yaw -= rx * Math.abs(rx) * sens * dt; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - ry * Math.abs(ry) * sens * 0.75 * dt));
+  input.mdx += rx * 6; input.mdy += ry * 6;
+  if (edge(4)) input.weapon = (input.weapon + WEAPONS.length - 1) % WEAPONS.length;  // LB
+  if (edge(5)) input.weapon = (input.weapon + 1) % WEAPONS.length;                     // RB
+  if (edge(3)) { input.btype = (input.btype + 1) % 3; input.weapon = 0; }              // Y
+  if (edge(12)) input.poseDist = Math.min(10, input.poseDist + 1);                     // croix haut
+  if (edge(13)) input.poseDist = Math.max(2, input.poseDist - 1);                      // croix bas
+  if (edge(9)) { if (game?.state.phase === 'over') game.restart(); }                     // Start
+  const out = { f: -ly, r: lx, jump: b(0), fire: t(7) > 0.4, wall: t(6) > 0.4 && !pad.prev.lt, zoom: b(2) || b(10) };
+  pad.prev = {}; gp.buttons.forEach((x, i) => pad.prev[i] = x.pressed); pad.prev.lt = t(6) > 0.4;
+  return out;
+}
 function frame(now) {
-  applyQuality();
-requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (game) {
     const locked = document.pointerLockElement === canvas;
@@ -160,6 +185,12 @@ requestAnimationFrame(frame);
     input.jump = locked && keys.has('Space');
     input.fire = locked && mouseL; input.wall = locked && wallClick; wallClick = false;
     input.zoom = locked && keys.has('KeyC');
+    const gp = readPad(dt);
+    if (gp) {
+      if (!locked) $('clickTo').classList.add('hide');
+      input.f = Math.max(-1, Math.min(1, input.f + gp.f)); input.r = Math.max(-1, Math.min(1, input.r + gp.r));
+      input.jump ||= gp.jump; input.fire ||= gp.fire; input.wall ||= gp.wall; input.zoom ||= gp.zoom;
+    }
     game.update(dt, input);
     input.mdx = 0; input.mdy = 0;
     game.render();
@@ -175,4 +206,5 @@ requestAnimationFrame(frame);
     renderer.render(idleGame.scene, idleCam);
   }
 }
+applyQuality();
 requestAnimationFrame(frame);

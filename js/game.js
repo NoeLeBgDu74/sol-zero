@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { World, TEAM_COL, START_CELLS, key, unkey, rayBox, BLOCK_TYPES, B_ARMOR, B_CRACK } from './world.js';
 import { Player, P, buildAvatar } from './player.js';
-import { sfx } from './audio.js';
+import { sfx, setWind } from './audio.js';
 import { Bot } from './bot.js';
 import { buildGun, buildHands, buildSoldier } from './models.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -683,6 +683,7 @@ export class Game {
     if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
     if (this.themeRound !== st.round) { this.themeRound = st.round; this.applyTheme(st.round - 1); }
     this.updateWeather(dt);
+    setWind(Math.min(1, Math.max(0, -me.vel.y - 6) / 25) + (this.theme && this.theme.storm ? 0.15 : 0));
     this.tutorial(dt);
     if (this.tagName !== this.names[this.foe]) this.drawTag();
     this.updateProjs(dt);
@@ -876,6 +877,6 @@ export class Game {
     R.autoClear = true;
   }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.viewCam.aspect = w / h; this.viewCam.updateProjectionMatrix(); }
-  dispose() { this.disposed = true; }
+  dispose() { this.disposed = true; setWind(0); }
 }
 const st_play = s => s.phase === 'play';

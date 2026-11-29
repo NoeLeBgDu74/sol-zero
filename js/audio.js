@@ -7,6 +7,20 @@ export function initAudio() {
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
+let wind = null;
+export function setWind(level) {
+  if (!ctx) return;
+  if (!wind) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 400; f.Q.value = 0.7;
+    const g = ctx.createGain(); g.gain.value = 0;
+    src.connect(f).connect(g).connect(master); src.start();
+    wind = { f, g };
+  }
+  const t = ctx.currentTime;
+  wind.g.gain.setTargetAtTime(0.03 + level * 0.35, t, 0.2);
+  wind.f.frequency.setTargetAtTime(300 + level * 1800, t, 0.2);
+}
 export function setVolume(v) { if (master) master.gain.value = v; }
 function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
 function tone(type, f0, f1, dur, vol = 0.3, pan = 0) {
