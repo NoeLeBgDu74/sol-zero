@@ -977,7 +977,7 @@ export class Game {
     // altitude / vide
     const danger = me.pos.y < -4 ? Math.min(1, (-4 - me.pos.y) / 18) : 0;
     $('vignette').style.opacity = danger;
-    this.drawMinimap();
+    this.mmT = (this.mmT || 0) - dt; if (this.mmT <= 0) { this.mmT = 0.08; this.drawMinimap(); }
   }
   drawMinimap() {
     const g = this.mm, W = 180, S = W / 76, cx = W / 2;
