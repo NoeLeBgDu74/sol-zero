@@ -18,7 +18,7 @@ export class Player {
   lookDir(out = new THREE.Vector3()) { const cp = Math.cos(this.pitch); return out.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp); }
   box() { return { min: { x: this.pos.x - P.hw, y: this.pos.y, z: this.pos.z - P.hw }, max: { x: this.pos.x + P.hw, y: this.pos.y + P.h, z: this.pos.z + P.hw } }; }
   overlapsCell(x, y, z) { const b = this.box(); return b.max.x > x && b.min.x < x + 1 && b.max.y > y && b.min.y < y + 1 && b.max.z > z && b.min.z < z + 1; }
-  push(dx, dy, dz) { this.vel.x += dx; this.vel.y = Math.max(this.vel.y, 0) + dy; this.vel.z += dz; this.knock = 0.45; this.onGround = false; }
+  push(dx, dy, dz) { this.vel.x += dx; this.vel.y = Math.max(this.vel.y, 0) + dy; this.vel.z += dz; this.knock = 0.6; this.onGround = false; }
 
   step(dt, world) {
     const inp = this.input;

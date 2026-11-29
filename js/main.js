@@ -34,6 +34,7 @@ if (urlCode) $('code').value = urlCode.toUpperCase();
 const input = { f: 0, r: 0, jump: false, yaw: 0, pitch: 0, fire: false, wall: false, wallHeld: false, weapon: 0, poseDist: 5 };
 const keys = new Set(); let mouseL = false, wallClick = false;
 window.__input = input;
+let wheelAcc = 0, wheelT = 0;
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.code);
@@ -61,8 +62,12 @@ addEventListener('mousemove', e => {
 });
 addEventListener('wheel', e => {
   if (!game || document.pointerLockElement !== canvas) return;
-  if (e.shiftKey) input.poseDist = Math.max(2, Math.min(10, input.poseDist + (e.deltaY < 0 ? 1 : -1)));
-  else input.weapon = (input.weapon + (e.deltaY > 0 ? 1 : -1) + WEAPONS.length) % WEAPONS.length;
+  // molette amortie : un cran = une arme (les pavés tactiles envoient des dizaines de petits événements)
+  wheelAcc += e.deltaY; const now = performance.now();
+  if (Math.abs(wheelAcc) < 40 || now - wheelT < 140) return;
+  const dir = wheelAcc > 0 ? 1 : -1; wheelAcc = 0; wheelT = now;
+  if (e.shiftKey) input.poseDist = Math.max(2, Math.min(10, input.poseDist - dir));
+  else input.weapon = (input.weapon + dir + WEAPONS.length) % WEAPONS.length;
 }, { passive: true });
 function lock() { initAudio(); setVolume(settings.vol); canvas.requestPointerLock?.(); }
 document.addEventListener('pointerlockchange', () => {
