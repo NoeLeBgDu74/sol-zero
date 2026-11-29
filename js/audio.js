@@ -7,6 +7,18 @@ export function initAudio() {
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
+// Annonceur vocal (synthèse vocale du navigateur, voix française si disponible)
+let voiceOn = true, frVoice = null;
+export function setVoice(on) { voiceOn = on; }
+export function say(text, rate = 1.05) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  try {
+    if (!frVoice) { const vs = speechSynthesis.getVoices(); frVoice = vs.find(v => /fr/i.test(v.lang) && /google|natural|online/i.test(v.name)) || vs.find(v => /fr/i.test(v.lang)) || null; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'fr-FR'; if (frVoice) u.voice = frVoice; u.rate = rate; u.pitch = 0.9; u.volume = master ? Math.min(1, master.gain.value * 1.6) : 0.8;
+    speechSynthesis.speak(u);
+  } catch (e) { }
+}
 let music = null;
 // Nappe d'accords lente + pulsation basse ; change d'accord toutes les 4 mesures.
 export function setMusic(on, intensity = 0) {

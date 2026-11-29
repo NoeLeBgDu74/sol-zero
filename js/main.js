@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Game, WEAPONS } from './game.js';
 import { Net } from './net.js';
-import { initAudio, setVolume } from './audio.js';
+import { initAudio, setVolume, setVoice } from './audio.js';
 import { SKINS } from './world.js';
 
 const $ = id => document.getElementById(id);
@@ -16,7 +16,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 // ---------- réglages ----------
 const store = { get(k, d) { try { const v = localStorage.getItem('solzero_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('solzero_' + k, JSON.stringify(v)); } catch (e) { } } };
-const settings = { music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
+const settings = { voice: store.get('voice', true), music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
 $('name').value = settings.name;
 for (const k of ['sens', 'fov', 'vol']) {
   const el = $(k), lab = $(k + 'V');
@@ -32,6 +32,8 @@ function applyQuality() {
 }
 $('quality').value = settings.quality;
 $('music').checked = settings.music;
+$('voice').checked = settings.voice; setVoice(settings.voice);
+$('voice').onchange = () => { settings.voice = $('voice').checked; store.set('voice', settings.voice); setVoice(settings.voice); };
 $('music').onchange = () => { settings.music = $('music').checked; store.set('music', settings.music); if (game) game.opts.music = settings.music; };
 $('quality').onchange = () => { settings.quality = $('quality').value; store.set('quality', settings.quality); applyQuality(); };
 // ---------- profil : niveau, XP, statistiques, motifs de blocs ----------

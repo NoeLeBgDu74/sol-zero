@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { World, TEAM_COL, START_CELLS, key, unkey, rayBox, BLOCK_TYPES, B_ARMOR, B_CRACK, B_EXPLO } from './world.js';
 import { Player, P, buildAvatar } from './player.js';
-import { sfx, setWind, setMusic } from './audio.js';
+import { sfx, setWind, setMusic, say } from './audio.js';
 import { Bot } from './bot.js';
 import { buildGun, buildHands, buildSoldier } from './models.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -297,6 +297,7 @@ export class Game {
     if (!this.auth && winner === this.me) (this.winKinds ||= []).push(/sommet/.test(this.state.cause || '') ? 'koth' : /aspiré/.test(this.state.cause || '') ? 'aimant' : /sol sous/.test(this.state.cause || '') ? 'sol' : /fait sauter/.test(this.state.cause || '') ? 'bombe' : 'other');
     if (over && this.opts.onMatchEnd && !this.reported) { this.reported = true; this.opts.onMatchEnd({ won: winner === this.me, stats: this.stats[this.me], score: { ...this.state.score }, winKinds: this.winKinds || [], gm: this.state.gm, mode: this.mode, level: this.opts.difficulty, me: this.me }); this.winKinds = []; }
     if (winner === this.me) sfx.win(); else sfx.lose();
+    say(over ? (winner === this.me ? 'Victoire !' : 'Défaite.') : (winner === this.me ? 'Manche gagnée' : 'Manche perdue'));
     const box = $('stats');
     if (over) {
       const S = this.stats, row = (lab, k) => `<tr><td>${S[1][k]}</td><th>${lab}</th><td>${S[2][k]}</td></tr>`;
@@ -631,7 +632,7 @@ export class Game {
     this.flash(o.pos, 0xffd76a, 4);
     const p = this.players[team];
     if (team === this.me || (this.bot && team === this.bot.team)) { p.ammo = RULES.ammoMax; p.boostT = 8; }
-    if (team === this.me) { sfx.orb(); this.toast('⚡ SURCHARGE — énergie ×3 pendant 8 s'); }
+    if (team === this.me) { sfx.orb(); this.toast('⚡ SURCHARGE — énergie ×3 pendant 8 s'); say('Surcharge !'); }
     else { this.sound3d('orb', o.pos); if (this.foe === team) this.toast(`⚡ ${this.names[team]} a pris la surcharge`); }
   }
   updateOrbs(dt) {
@@ -776,9 +777,9 @@ export class Game {
       this.netT -= dt; if (this.net && this.netT <= 0) { this.netT = 0.2; this.sendState(); }
     }
     // compte à rebours (bips)
-    if (st.phase === 'count') { const n = Math.ceil(RULES.countdown - st.t); if (n !== this.lastBeep) { this.lastBeep = n; if (n > 0) sfx.beep(false); } }
+    if (st.phase === 'count') { const n = Math.ceil(RULES.countdown - st.t); if (n !== this.lastBeep) { this.lastBeep = n; if (n > 0) sfx.beep(false); if (n === 3) say(st.round === 1 ? 'Construisez !' : `Manche ${st.round}`); } }
     else if (this.lastBeep !== 0 && st.phase === 'play') { this.lastBeep = 0; sfx.beep(true); this.hideMsg(); }
-    if (st.phase === 'play' && st.R < 90 && !this.warned) { this.warned = true; sfx.warn(); }
+    if (st.phase === 'play' && st.R < 90 && !this.warned) { this.warned = true; sfx.warn(); say('Attention, le vide avance !'); }
     if (st.phase !== 'play') this.warned = false;
     // envoi de ma position
     if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
