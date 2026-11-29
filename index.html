@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOL ZÉRO</title>
+<meta name="description" content="SOL ZÉRO — FPS en ligne à 2 sans sol : tes balles construisent, celles de l'adversaire effacent. Fais-le tomber dans le vide.">
+<meta name="theme-color" content="#0b0f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f1e'/%3E%3Crect x='10' y='34' width='18' height='18' fill='%232fd6ff'/%3E%3Crect x='36' y='22' width='18' height='18' fill='%23ff7a2f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet">
+<script src="lib/peerjs.min.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+:root { --c1:#2fd6ff; --c2:#ff7a2f; --ink:#eef2fb; --mute:#9aa3bd; --panel:rgba(10,13,28,.82); --line:rgba(255,255,255,.1); --bg:#0b0f1e; }
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font-family:Inter,system-ui,sans-serif; user-select:none; }
+canvas#c { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+.hide { display:none !important; }
+h1,h2,.mono { font-family:'Chakra Petch',sans-serif; letter-spacing:.04em; }
+
+/* ---------- menus ---------- */
+.screen { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px; z-index:20;
+  background:radial-gradient(ellipse at 50% 120%, rgba(255,90,150,.25), transparent 60%), linear-gradient(180deg, rgba(8,12,30,.55), rgba(5,6,14,.92)); }
+.card { width:min(980px,100%); max-height:100%; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:28px; backdrop-filter:blur(10px); box-shadow:0 30px 80px rgba(0,0,0,.5); }
+.logo { font-size:clamp(44px,8vw,86px); margin:0; line-height:.95; font-weight:700; }
+.logo b { color:var(--c1); } .logo i { color:var(--c2); font-style:normal; }
+.tag { color:var(--mute); margin:8px 0 22px; font-size:15px; }
+.grid { display:grid; grid-template-columns:1.1fr 1fr; gap:22px; }
+@media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+.box { border:1px solid var(--line); border-radius:14px; padding:16px; background:rgba(255,255,255,.03); }
+.box h2 { margin:0 0 10px; font-size:15px; color:var(--mute); text-transform:uppercase; }
+label { display:block; font-size:13px; color:var(--mute); margin:10px 0 5px; }
+input[type=text], select { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:rgba(0,0,0,.35); color:var(--ink); font:600 15px Inter; outline:none; }
+input[type=text]:focus, select:focus { border-color:var(--c1); }
+input[type=range] { width:100%; accent-color:var(--c1); }
+.btn { display:block; width:100%; margin-top:10px; padding:13px 14px; border-radius:12px; border:1px solid var(--line); cursor:pointer;
+  background:rgba(255,255,255,.06); color:var(--ink); font:700 15px 'Chakra Petch'; letter-spacing:.06em; text-transform:uppercase; transition:.15s; }
+.btn:hover { background:rgba(255,255,255,.12); transform:translateY(-1px); }
+.btn.p1 { background:linear-gradient(135deg,#1aa9d6,#2fd6ff); color:#041018; border:0; }
+.btn.p2 { background:linear-gradient(135deg,#e2561a,#ff9a4f); color:#1b0900; border:0; }
+.row { display:flex; gap:8px; } .row > * { flex:1; }
+.keys { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13px; color:var(--mute); }
+.keys kbd { font:600 12px 'Chakra Petch'; background:rgba(255,255,255,.08); border:1px solid var(--line); border-radius:6px; padding:2px 7px; color:var(--ink); white-space:nowrap; justify-self:start; }
+.wlist { display:grid; gap:6px; margin-top:8px; font-size:13px; }
+.wlist div { display:flex; gap:10px; align-items:center; color:var(--mute); } .wlist b { color:var(--ink); min-width:84px; } .wlist span.ic { width:26px; text-align:center; font-size:17px; color:var(--c1); }
+.err { color:#ff6b7f; font-size:13px; min-height:18px; margin-top:8px; }
+.code { font:700 54px 'Chakra Petch'; letter-spacing:.25em; color:var(--c1); text-align:center; margin:6px 0; }
+.small { font-size:12px; color:var(--mute); }
+.rules { font-size:14px; line-height:1.55; color:#cdd3e6; margin:0; padding-left:18px; }
+.rules b { color:var(--ink); }
+
+/* ---------- HUD ---------- */
+#hud { position:fixed; inset:0; pointer-events:none; z-index:5; }
+#cross { position:absolute; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%); }
+#cross::before, #cross::after { content:''; position:absolute; background:#fff; box-shadow:0 0 4px #000; }
+#cross::before { left:12px; top:2px; width:2px; height:22px; } #cross::after { top:12px; left:2px; height:2px; width:22px; }
+#cross.foe::before, #cross.foe::after { background:#ff4060; } #cross.erase::before, #cross.erase::after { background:#ffb0bc; }
+#hitmark { position:absolute; left:50%; top:50%; width:40px; height:40px; transform:translate(-50%,-50%) rotate(45deg); opacity:0; transition:opacity .1s; }
+#hitmark::before, #hitmark::after { content:''; position:absolute; background:#fff; } #hitmark::before { left:19px; top:0; width:2px; height:40px; } #hitmark::after { top:19px; left:0; height:2px; width:40px; }
+#pose { position:absolute; left:calc(50% + 22px); top:calc(50% + 14px); font:600 12px 'Chakra Petch'; color:#fff; text-shadow:0 1px 3px #000; opacity:.85; }
+#score { position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:12px; font-family:'Chakra Petch'; }
+#score .pl { display:flex; align-items:center; gap:10px; padding:6px 14px; border-radius:10px; background:var(--panel); border:1px solid var(--line); font-weight:600; }
+#score .num { font-size:30px; font-weight:700; line-height:1; }
+#score .t1 .num { color:var(--c1); } #score .t2 .num { color:var(--c2); }
+#timer { position:absolute; top:66px; left:50%; transform:translateX(-50%); font:600 13px 'Chakra Petch'; padding:4px 12px; border-radius:8px; background:rgba(0,0,0,.4); color:var(--mute); }
+#timer.warn { color:#ff5a72; background:rgba(80,0,20,.55); animation:pulse 0.8s infinite alternate; }
+@keyframes pulse { to { transform:translateX(-50%) scale(1.06); } }
+#minimap { position:absolute; top:14px; right:14px; width:180px; height:180px; }
+#bottom { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:8px; }
+#weapons { display:flex; gap:6px; }
+#weapons div { width:58px; height:52px; border-radius:10px; background:var(--panel); border:1px solid var(--line); display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:'Chakra Petch'; position:relative; }
+#weapons div .ic { font-size:20px; line-height:1; } #weapons div .k { position:absolute; top:2px; left:5px; font-size:10px; color:var(--mute); } #weapons div .c { font-size:10px; color:var(--mute); }
+#weapons div.on { border-color:var(--me,var(--c1)); box-shadow:0 0 0 1px var(--me,var(--c1)), 0 0 18px color-mix(in srgb, var(--me,var(--c1)) 50%, transparent); }
+#weapons div.poor { opacity:.4; }
+#ammoWrap { display:flex; align-items:center; gap:10px; }
+#ammo { display:flex; gap:3px; } #ammo i { width:12px; height:10px; border-radius:2px; background:rgba(255,255,255,.12); }
+#ammo i.on { background:var(--me,var(--c1)); box-shadow:0 0 6px var(--me,var(--c1)); } #ammo i.part { background:rgba(255,255,255,.35); }
+#ammoN { font:700 18px 'Chakra Petch'; min-width:24px; }
+#wname { font:600 13px Inter; color:#fff; text-shadow:0 1px 4px #000; opacity:0; }
+#wname.fade { animation:wn 2.2s forwards; } @keyframes wn { 0%,70% { opacity:1; } 100% { opacity:0; } }
+#msg { position:absolute; left:50%; top:30%; transform:translate(-50%,-50%); text-align:center; opacity:0; transition:opacity .2s; }
+#msg.show { opacity:1; }
+#msgBig { font:700 clamp(40px,7vw,84px) 'Chakra Petch'; letter-spacing:.06em; text-shadow:0 4px 30px rgba(0,0,0,.6); }
+#msg.good #msgBig { color:var(--c1); } #msg.bad #msgBig { color:#ff5a72; }
+#msgSmall { font:600 16px Inter; color:#dfe4f2; text-shadow:0 1px 4px #000; }
+#vignette { position:absolute; inset:0; background:radial-gradient(ellipse at center, transparent 40%, rgba(255,20,70,.55)); opacity:0; }
+#net { position:absolute; left:14px; bottom:14px; font:600 12px 'Chakra Petch'; color:var(--mute); }
+#clickTo { position:fixed; inset:0; z-index:15; display:flex; align-items:center; justify-content:center; background:rgba(5,7,16,.55); cursor:pointer; }
+#clickTo .card { width:min(520px,100%); text-align:center; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="hide">
+  <div id="score"><div class="pl t1"><span id="n1">J1</span><span class="num" id="s1">0</span></div><span class="small">PREMIER À 5</span><div class="pl t2"><span class="num" id="s2">0</span><span id="n2">J2</span></div></div>
+  <div id="timer">Manche 1</div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div id="vignette"></div>
+  <div id="cross"></div><div id="hitmark"></div><div id="pose"></div>
+  <div id="msg"><div id="msgBig"></div><div id="msgSmall"></div></div>
+  <div id="bottom">
+    <div id="wname"></div>
+    <div id="weapons"></div>
+    <div id="ammoWrap"><div id="ammo"></div><span id="ammoN">20</span></div>
+  </div>
+  <div id="net"></div>
+</div>
+
+<div id="menu" class="screen">
+  <div class="card">
+    <h1 class="logo"><b>SOL</b> <i>ZÉRO</i></h1>
+    <p class="tag">FPS à 2 en ligne. Il n’y a pas de sol : <b style="color:var(--c1)">tes balles construisent</b>, celles de l’adversaire <b style="color:var(--c2)">effacent</b>. Fais-le tomber dans le vide.</p>
+    <div class="grid">
+      <div>
+        <div class="box">
+          <h2>Jouer</h2>
+          <label>Ton pseudo</label><input id="name" type="text" maxlength="14" placeholder="Pseudo">
+          <button class="btn p1" id="bHost">Créer une partie en ligne</button>
+          <div class="row" style="margin-top:10px"><input id="code" type="text" maxlength="4" placeholder="CODE" style="text-transform:uppercase;text-align:center;font-family:'Chakra Petch';letter-spacing:.2em"><button class="btn p2" id="bJoin" style="margin-top:0">Rejoindre</button></div>
+          <div class="row"><select id="diff" style="margin-top:10px"><option value="0">IA facile</option><option value="1" selected>IA normale</option><option value="2">IA difficile</option></select><button class="btn" id="bSolo">Entraînement</button></div>
+          <div class="err" id="err"></div>
+        </div>
+        <div class="box" style="margin-top:14px">
+          <h2>Réglages</h2>
+          <label>Sensibilité souris <span id="sensV"></span></label><input id="sens" type="range" min="0.3" max="3" step="0.05" value="1">
+          <label>Champ de vision <span id="fovV"></span></label><input id="fov" type="range" min="65" max="105" step="1" value="85">
+          <label>Volume <span id="volV"></span></label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.5">
+        </div>
+      </div>
+      <div>
+        <div class="box">
+          <h2>Règles</h2>
+          <ul class="rules">
+            <li>Chacun démarre sur <b>un seul bloc</b> au-dessus du vide.</li>
+            <li>Ta balle se fige en <b>bloc de ta couleur</b> : construis ta base, des ponts, des murs.</li>
+            <li>Une balle sur un <b>bloc ennemi l’efface</b>. Une balle sur l’adversaire <b>le pousse</b>.</li>
+            <li>Celui qui <b>tombe</b> perd la manche. Premier à <b>5</b>.</li>
+            <li>Après 60 s, <b>le vide ronge l’arène</b> depuis les bords.</li>
+          </ul>
+        </div>
+        <div class="box" style="margin-top:14px">
+          <h2>Commandes</h2>
+          <div class="keys">
+            <kbd>ZQSD / WASD</kbd><span>se déplacer · <kbd>Espace</kbd> sauter</span>
+            <kbd>Clic gauche</kbd><span>tirer avec l’arme choisie</span>
+            <kbd>Clic droit</kbd><span>mur 3×2 (plaque 3×3 si tu vises en bas) · 5 énergie</span>
+            <kbd>1 à 5 / molette</kbd><span>changer d’arme</span>
+            <kbd>R / F</kbd><span>distance de pose (+ / −)</span>
+            <kbd>Échap</kbd><span>pause</span>
+          </div>
+          <div class="wlist" id="wlist"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="lobby" class="screen hide">
+  <div class="card" style="width:min(520px,100%);text-align:center">
+    <h2 class="mono" style="margin:0;color:var(--mute)">PARTIE CRÉÉE</h2>
+    <p class="small">Donne ce code à ton adversaire :</p>
+    <div class="code" id="lobbyCode">····</div>
+    <button class="btn" id="bCopy">Copier le lien d’invitation</button>
+    <p class="small" id="lobbyStatus" style="margin-top:14px">En attente du joueur 2…</p>
+    <button class="btn" id="bCancel">Annuler</button>
+  </div>
+</div>
+
+<div id="clickTo" class="hide">
+  <div class="card">
+    <h2 class="mono" style="margin:0 0 6px" id="pauseTitle">PAUSE</h2>
+    <p class="small" id="pauseSub">Clique pour reprendre</p>
+    <button class="btn p1" id="bResume">Reprendre</button>
+    <button class="btn" id="bQuit">Quitter la partie</button>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

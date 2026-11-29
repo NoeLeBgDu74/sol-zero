@@ -1,0 +1,157 @@
+// Démarrage : menus, création/connexion en ligne, entraînement contre l'IA, entrées clavier/souris, boucle.
+import * as THREE from 'three';
+import { Game, WEAPONS } from './game.js';
+import { Net } from './net.js';
+import { initAudio, setVolume } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+// ---------- réglages ----------
+const store = { get(k, d) { try { const v = localStorage.getItem('solzero_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('solzero_' + k, JSON.stringify(v)); } catch (e) { } } };
+const settings = { name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
+$('name').value = settings.name;
+for (const k of ['sens', 'fov', 'vol']) {
+  const el = $(k), lab = $(k + 'V');
+  el.value = settings[k]; lab.textContent = k === 'vol' ? Math.round(settings[k] * 100) + ' %' : settings[k];
+  el.oninput = () => { settings[k] = +el.value; store.set(k, settings[k]); lab.textContent = k === 'vol' ? Math.round(settings[k] * 100) + ' %' : settings[k]; if (k === 'vol') setVolume(settings.vol); if (k === 'fov' && game) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); } };
+}
+$('name').oninput = () => { settings.name = $('name').value.trim(); store.set('name', settings.name); };
+const myName = () => settings.name || 'Joueur';
+$('wlist').innerHTML = WEAPONS.map((w, i) => `<div><span class="ic">${w.icon}</span><b>${i + 1}. ${w.name}</b><span>${w.desc} · ${w.cost} énergie</span></div>`).join('');
+$('weapons').innerHTML = WEAPONS.map((w, i) => `<div><span class="k">${i + 1}</span><span class="ic">${w.icon}</span><span class="c">${w.cost}</span></div>`).join('');
+$('ammo').innerHTML = '<i></i>'.repeat(20);
+const urlCode = new URLSearchParams(location.search).get('code');
+if (urlCode) $('code').value = urlCode.toUpperCase();
+
+// ---------- entrées ----------
+const input = { f: 0, r: 0, jump: false, yaw: 0, pitch: 0, fire: false, wall: false, wallHeld: false, weapon: 0, poseDist: 5 };
+const keys = new Set(); let mouseL = false, wallClick = false;
+window.__input = input;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (!game) return;
+  if (e.code.startsWith('Digit')) { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) input.weapon = n; }
+  if (e.code === 'KeyR') input.poseDist = Math.min(10, input.poseDist + 1);
+  if (e.code === 'KeyF') input.poseDist = Math.max(2, input.poseDist - 1);
+  if (e.code === 'Enter') game.restart();
+  if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); mouseL = false; });
+canvas.addEventListener('mousedown', e => {
+  if (!game) return;
+  if (document.pointerLockElement !== canvas) { lock(); return; }
+  if (e.button === 0) mouseL = true;
+  if (e.button === 2) { wallClick = true; input.wallHeld = true; }
+});
+addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; if (e.button === 2) input.wallHeld = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== canvas) return;
+  const k = 0.0022 * settings.sens;
+  input.yaw -= e.movementX * k; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - e.movementY * k));
+});
+addEventListener('wheel', e => {
+  if (!game || document.pointerLockElement !== canvas) return;
+  if (e.shiftKey) input.poseDist = Math.max(2, Math.min(10, input.poseDist + (e.deltaY < 0 ? 1 : -1)));
+  else input.weapon = (input.weapon + (e.deltaY > 0 ? 1 : -1) + WEAPONS.length) % WEAPONS.length;
+}, { passive: true });
+function lock() { initAudio(); setVolume(settings.vol); canvas.requestPointerLock?.(); }
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  if (game) $('clickTo').classList.toggle('hide', locked);
+});
+$('bResume').onclick = () => lock();
+$('bQuit').onclick = () => quit();
+$('clickTo').addEventListener('click', e => { if (e.target === $('clickTo')) lock(); });
+
+// ---------- parties ----------
+let game = null, net = null;
+function start(mode, opts = {}) {
+  $('menu').classList.add('hide'); $('lobby').classList.add('hide');
+  $('hud').classList.remove('hide');
+  game = new Game(renderer, mode, net, { fov: settings.fov, ...opts });
+  window.__game = game;
+  const me = game.me;
+  document.documentElement.style.setProperty('--me', me === 1 ? 'var(--c1)' : 'var(--c2)');
+  input.yaw = game.players[me].yaw; input.pitch = game.players[me].pitch; input.weapon = 0;
+  game.resize(innerWidth, innerHeight);
+  $('pauseTitle').textContent = 'PRÊT ?'; $('pauseSub').textContent = 'Clique pour verrouiller la souris et jouer';
+  $('clickTo').classList.remove('hide');
+}
+function quit(msg) {
+  game = null; window.__game = null;
+  if (net) { net.off(); net.leave(); net = null; }
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('hud').classList.add('hide'); $('clickTo').classList.add('hide'); $('lobby').classList.add('hide');
+  $('menu').classList.remove('hide');
+  $('err').textContent = msg || '';
+}
+$('bSolo').onclick = () => { initAudio(); setVolume(settings.vol); net = null; start('solo', { name1: myName(), name2: ['IA facile', 'IA', 'IA difficile'][+$('diff').value], difficulty: +$('diff').value }); };
+$('bHost').onclick = async () => {
+  initAudio(); setVolume(settings.vol); $('err').textContent = '';
+  net = new Net();
+  $('menu').classList.add('hide'); $('lobby').classList.remove('hide'); $('lobbyCode').textContent = '····'; $('lobbyStatus').textContent = 'Création de la partie…';
+  try {
+    const code = await net.hostGame();
+    $('lobbyCode').textContent = code; $('lobbyStatus').textContent = 'En attente du joueur 2…';
+    net.on('connected', () => { start('host', { name1: myName(), name2: 'Joueur 2' }); });
+    net.on('closed', () => quit('📴 Ton adversaire a quitté la partie.'));
+    net.on('error', m => { $('lobbyStatus').textContent = m; });
+  } catch (e) { quit('Impossible de créer la partie : ' + (e.message || e.type || e)); }
+};
+$('bCopy').onclick = () => {
+  const url = location.origin + location.pathname + '?code=' + $('lobbyCode').textContent;
+  navigator.clipboard?.writeText(url).then(() => { $('bCopy').textContent = 'Lien copié ✔'; setTimeout(() => $('bCopy').textContent = 'Copier le lien d’invitation', 1500); });
+};
+$('bCancel').onclick = () => quit();
+$('bJoin').onclick = async () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) { $('err').textContent = 'Le code fait 4 caractères.'; return; }
+  initAudio(); setVolume(settings.vol); $('err').textContent = 'Connexion…';
+  net = new Net();
+  try {
+    await net.joinGame(code);
+    start('guest', { name1: 'Hôte', name2: myName() });
+    net.send({ t: 'hello', name: myName() });
+    net.on('closed', () => quit('📴 La partie est terminée (l’hôte est parti).'));
+  } catch (e) { net.leave(); net = null; $('err').textContent = 'Échec : ' + (e.message || e); }
+};
+
+// ---------- boucle ----------
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); game?.resize(innerWidth, innerHeight); });
+let last = performance.now();
+const idleCam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+let idleGame = null;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (game) {
+    const locked = document.pointerLockElement === canvas;
+    input.f = locked ? (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) : 0;
+    input.r = locked ? (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) : 0;
+    input.jump = locked && keys.has('Space');
+    input.fire = locked && mouseL; input.wall = locked && wallClick; wallClick = false;
+    game.update(dt, input);
+    game.render();
+    $('net').textContent = net ? (net.conn ? `En ligne · ${net.ping} ms` : 'Hors ligne') : 'Entraînement';
+  } else {
+    // fond animé du menu : arène vide qui tourne
+    if (!idleGame) { idleGame = new Game(renderer, 'menu', null, {}); idleGame.world.reset(); }
+    const t = now / 1000;
+    idleCam.aspect = innerWidth / innerHeight; idleCam.updateProjectionMatrix();
+    idleCam.position.set(Math.cos(t * 0.05) * 40, 12, Math.sin(t * 0.05) * 40); idleCam.lookAt(0, -6, 0);
+    idleGame.world.update(dt);
+    for (const c of idleGame.clouds) { c.position.x += dt * 1.2; if (c.position.x > 280) c.position.x = -280; }
+    renderer.render(idleGame.scene, idleCam);
+  }
+}
+requestAnimationFrame(frame);

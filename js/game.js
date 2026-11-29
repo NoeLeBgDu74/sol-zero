@@ -1,0 +1,655 @@
+// Cœur du jeu : scène, tirs (construire / effacer / pousser), manches, érosion, réseau (hôte = autorité), HUD, radar.
+import * as THREE from 'three';
+import { World, TEAM_COL, START_CELLS, key, unkey, rayBox } from './world.js';
+import { Player, P, buildAvatar } from './player.js';
+import { sfx } from './audio.js';
+import { Bot } from './bot.js';
+import { buildGun, buildHands, buildSoldier } from './models.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+export const RULES = { range: 26, ammoMax: 20, regen: 4, wallCost: 5, cdShot: 0.15, cdWall: 0.55, projSpeed: 70,
+  winScore: 5, countdown: 3, erosionStart: 60, erosionDur: 50, erosionR0: 34, erosionR1: 2, buildMinY: -20, buildMaxY: 60, push: 9.5, pushUp: 4.8 };
+// Armes (énergie partagée). Clic droit = mur avec n'importe quelle arme.
+export const WEAPONS = [
+  { id: 'build', name: 'Bâtisseur', icon: '▣', cost: 1, cd: 0.15, desc: 'Construit · efface un bloc ennemi · pousse' },
+  { id: 'blast', name: 'Pousseur', icon: '◎', cost: 4, cd: 0.75, desc: 'Souffle à courte portée (9 m) · vers le sol = super saut' },
+  { id: 'bomb', name: 'Bombe', icon: '●', cost: 6, cd: 1.0, desc: 'Lancer en cloche · efface les blocs ennemis autour' },
+  { id: 'rail', name: 'Rail', icon: '━', cost: 5, cd: 1.2, desc: 'Rayon 60 m · traverse 3 blocs ennemis · grosse poussée' },
+  { id: 'hook', name: 'Grappin', icon: '⚓', cost: 3, cd: 0.8, desc: 'S’accroche à un bloc (30 m) et te tire dessus' },
+];
+const START_YAW = { 1: -Math.PI / 2, 2: Math.PI / 2 };
+const $ = id => document.getElementById(id);
+const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
+
+export class Game {
+  constructor(renderer, mode, net, opts = {}) {
+    this.R = renderer; this.mode = mode; this.net = net; this.opts = opts;
+    this.auth = mode !== 'guest';
+    this.me = mode === 'guest' ? 2 : 1; this.foe = 3 - this.me;
+    this.names = { 1: opts.name1 || 'Joueur 1', 2: opts.name2 || 'Joueur 2' };
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(opts.fov || 80, innerWidth / innerHeight, 0.05, 900);
+    this.camera.rotation.order = 'YXZ';
+    this.buildEnv();
+    this.world = new World(this.scene);
+    this.players = { 1: new Player(1), 2: new Player(2) };
+    for (const t of [1, 2]) { this.players[t].ammo = RULES.ammoMax; this.players[t].cd = 0; }
+    this.avatar = buildAvatar(this.foe); this.scene.add(this.avatar);
+    this.foeTarget = new THREE.Vector3(); this.foeYaw = 0; this.foePitch = 0;
+    // arme en vue
+    this.viewScene = new THREE.Scene();
+    this.viewScene.add(new THREE.HemisphereLight(0xdde8ff, 0x302020, 1.4));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.2); dl.position.set(1, 2, 1); this.viewScene.add(dl);
+    this.viewCam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.01, 10);
+    this.gun = new THREE.Group(); this.viewScene.add(this.gun);
+    this.viewScene.environment = this.scene.environment;
+    this.viewGuns = [0, 1, 2, 3, 4].map(w => { const m = buildGun(w, this.me); m.group.visible = w === 0; this.gun.add(m.group); return m; });
+    this.hands = buildHands(); this.gun.add(this.hands); this.gun.scale.setScalar(0.62);
+    this.gunSwap = 0; this.shownWeapon = 0;
+    this.gun.userData.core = { material: { set emissiveIntensity(v) { } } }; this.gun.userData.cube = new THREE.Object3D();
+    // personnage réaliste de l'adversaire (chargé en arrière-plan)
+    this.soldier = null;
+    if (mode !== 'menu') buildSoldier(this.foe).then(s => { if (!s || this.disposed) return; this.soldier = s; this.avatar.children.forEach(c => { if (!c.userData.isGhost) c.visible = false; }); this.avatar.add(s.object); });
+    this.foeLast = new THREE.Vector3(); this.foeSpeed = 0;
+    this.recoil = 0; this.bob = 0;
+    // aperçu
+    const gm = new THREE.MeshBasicMaterial({ color: TEAM_COL[this.me], transparent: true, opacity: 0.22, depthWrite: false });
+    this.ghost = new THREE.Group();
+    this.ghostCells = [];
+    for (let i = 0; i < 9; i++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(1.01, 1.01, 1.01), gm);
+      b.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02)), new THREE.LineBasicMaterial({ color: TEAM_COL[this.me], transparent: true, opacity: 0.9 })));
+      this.ghost.add(b); this.ghostCells.push(b);
+    }
+    this.scene.add(this.ghost);
+    this.target = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.06, 1.06, 1.06)), new THREE.LineBasicMaterial({ color: 0xff3355, depthTest: false }));
+    this.target.renderOrder = 11; this.scene.add(this.target);
+    // anneau d'érosion
+    const rm = new THREE.MeshBasicMaterial({ color: 0xff2a4a, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 80, 96, 1, true), rm); this.ring.visible = false; this.scene.add(this.ring);
+    this.projs = []; this.flashes = [];
+    this.poseDist = 5;
+    this.state = { phase: 'count', t: 0, round: 0, score: { 1: 0, 2: 0 }, R: 99, winner: 0, lastWin: 0 };
+    this.mm = $('minimap').getContext('2d');
+    this.hitMarkT = 0; this.shake = 0; this.fellSent = false; this.netT = 0; this.erodeT = 0;
+    this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } };
+    if (mode === 'solo') this.bot = new Bot(this, 2, opts.difficulty || 1);
+    if (net) this.bindNet();
+    if (this.auth) this.newRound(true);
+  }
+
+  // ---------- décor ----------
+  buildEnv() {
+    const s = this.scene;
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 40, 20), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color(0x0d1636) }, mid: { value: new THREE.Color(0xff9d6b) }, low: { value: new THREE.Color(0x3a2550) }, bot: { value: new THREE.Color(0x020308) } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec3 vP; uniform vec3 top, mid, low, bot;
+        void main(){ float h = vP.y; vec3 c = h > 0. ? mix(mid, top, smoothstep(0., .55, h)) : mix(mid, low, smoothstep(0., .18, -h));
+          if (h < -.18) c = mix(low, bot, smoothstep(.18, .7, -h));
+          float sun = pow(max(dot(vP, normalize(vec3(.6,.12,-.8))), 0.), 220.); c += vec3(1.,.8,.55)*sun*2.;
+          gl_FragColor = vec4(c, 1.); }` }));
+    s.add(sky); this.sky = sky;
+    const pm = new THREE.PMREMGenerator(this.R);
+    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.55;
+    s.fog = new THREE.Fog(0x5a4064, 45, 330);
+    s.add(new THREE.HemisphereLight(0xc6d6ff, 0x2a1830, 0.75));
+    const sun = this.sun = new THREE.DirectionalLight(0xffe2c4, 2.2);
+    sun.position.set(30, 45, -40); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = sc.bottom = -42; sc.right = sc.top = 42; sc.near = 1; sc.far = 160;
+    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+    s.add(sun); s.add(sun.target);
+    // nuages sous l'arène
+    const cc = document.createElement('canvas'); cc.width = cc.height = 128; const g = cc.getContext('2d');
+    const rg = g.createRadialGradient(64, 64, 4, 64, 64, 62); rg.addColorStop(0, 'rgba(255,240,235,.9)'); rg.addColorStop(0.5, 'rgba(240,200,210,.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+    this.clouds = [];
+    for (let i = 0; i < 70; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, opacity: 0.35 + Math.random() * 0.35, depthWrite: false, color: new THREE.Color().setHSL(0.9 + Math.random() * 0.1, 0.4, 0.75) }));
+      const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 260;
+      m.position.set(Math.cos(a) * r, -38 - Math.random() * 40, Math.sin(a) * r);
+      m.scale.setScalar(40 + Math.random() * 70); s.add(m); this.clouds.push(m);
+    }
+    // rochers flottants lointains
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6c5a78, roughness: 0.95, flatShading: true });
+    const grass = new THREE.MeshStandardMaterial({ color: 0x5a7a5a, roughness: 1, flatShading: true });
+    this.rocks = [];
+    for (let i = 0; i < 34; i++) {
+      const r = 2 + Math.random() * 9;
+      const grp = new THREE.Group();
+      const rock = new THREE.Mesh(new THREE.ConeGeometry(r, r * (1.5 + Math.random()), 7, 1), rockMat); rock.rotation.x = Math.PI; rock.position.y = -r * 0.8; grp.add(rock);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r, r * 0.25, 7), grass); grp.add(top);
+      const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 220;
+      grp.position.set(Math.cos(a) * d, -25 + Math.random() * 60, Math.sin(a) * d);
+      grp.rotation.y = Math.random() * 6; grp.userData.spin = (Math.random() - 0.5) * 0.05; grp.userData.bob = Math.random() * 6;
+      s.add(grp); this.rocks.push(grp);
+    }
+    // lueur du gouffre
+    const gc = document.createElement('canvas'); gc.width = gc.height = 64; const gg = gc.getContext('2d');
+    const gr = gg.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,90,150,1)'); gr.addColorStop(1, 'rgba(255,90,150,0)'); gg.fillStyle = gr; gg.fillRect(0, 0, 64, 64);
+    this.glowTex = new THREE.CanvasTexture(gc);
+    const abyss = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    abyss.position.set(0, -260, 0); abyss.scale.setScalar(500); s.add(abyss);
+  }
+
+  // ---------- manches ----------
+  newRound(first) {
+    const st = this.state;
+    if (first) { st.score = { 1: 0, 2: 0 }; st.round = 0; }
+    st.round++; st.phase = 'count'; st.t = 0; st.R = 99; st.winner = 0;
+    this.world.reset();
+    for (const t of [1, 2]) { const p = this.players[t]; p.spawn(START_CELLS[t], START_YAW[t]); p.ammo = RULES.ammoMax; p.cd = 0; }
+    this.projs.forEach(p => this.scene.remove(p.mesh)); this.projs = [];
+    this.fellSent = false;
+    if (this.net && this.auth) { this.net.send({ t: 'grid', list: this.world.snapshot() }); this.net.send({ t: 'spawn' }); this.sendState(); }
+    if (this.bot) this.bot.reset();
+  }
+  endRound(winner) {
+    const st = this.state; if (st.phase !== 'play' && st.phase !== 'count') return;
+    st.score[winner]++; st.winner = winner; st.t = 0;
+    st.phase = st.score[winner] >= RULES.winScore ? 'over' : 'end';
+    this.sendState();
+    this.onRoundEnd(winner, st.phase === 'over');
+  }
+  onRoundEnd(winner, over) {
+    if (winner === this.me) sfx.win(); else sfx.lose();
+    this.showMsg(over ? (winner === this.me ? 'VICTOIRE' : 'DÉFAITE') : (winner === this.me ? 'MANCHE GAGNÉE' : 'MANCHE PERDUE'),
+      over ? `${this.state.score[1]} – ${this.state.score[2]}` + (this.auth ? ' · Entrée pour rejouer' : ' · en attente de l’hôte') : `${this.names[3 - winner]} est tombé dans le vide`, winner === this.me ? 'good' : 'bad');
+  }
+  restart() { if (!this.auth || this.state.phase !== 'over') return; this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
+  sendState() { if (this.net && this.auth) this.net.send({ t: 'st', s: this.state }); }
+
+  // ---------- tirs ----------
+  plan(team, o, d, poseDist) {
+    const foe = this.players[3 - team];
+    const bh = this.world.raycast(o, d, RULES.range);
+    const fb = foe.box();
+    const ph = foe.alive ? rayBox(o, d, fb.min, fb.max, RULES.range) : null;
+    if (ph != null && (!bh || ph < bh.dist)) return { kind: 'player', dist: ph };
+    if (bh) {
+      const own = (bh.v & 3) === team;
+      if (own) return bh.prev ? { kind: 'build', cell: bh.prev, dist: bh.dist } : { kind: 'none', dist: bh.dist };
+      if (bh.v & 4) return { kind: 'immune', cell: bh.cell, dist: bh.dist };
+      return { kind: 'erase', cell: bh.cell, dist: bh.dist };
+    }
+    _v.copy(o).addScaledVector(d, poseDist);
+    return { kind: 'air', cell: [Math.floor(_v.x), Math.floor(_v.y), Math.floor(_v.z)], dist: poseDist };
+  }
+  // cellules d'un tir (bloc simple, mur 3×2 ou plaque 3×3)
+  shape(cell, d, wall) {
+    if (!wall) return [cell];
+    const [x, y, z] = cell, out = [];
+    if (d.y < -0.6) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push([x + i, y, z + j]); return out; }
+    const alongX = Math.abs(d.z) > Math.abs(d.x);
+    for (let i = -1; i <= 1; i++) for (let h = 0; h <= 1; h++) out.push(alongX ? [x + i, y + h, z] : [x, y + h, z + i]);
+    return out;
+  }
+  canPlace(x, y, z) {
+    if (y < RULES.buildMinY || y > RULES.buildMaxY || this.world.solid(x, y, z)) return false;
+    if (Math.hypot(x + 0.5, z + 0.5) > Math.min(this.state.R, 60)) return false;
+    for (const t of [1, 2]) if (this.players[t].overlapsCell(x, y, z)) return false;
+    return true;
+  }
+  fire(team, wall, poseDist = this.poseDist) {
+    const p = this.players[team];
+    if (this.state.phase !== 'play' || !p.alive) return false;
+    const cost = wall ? RULES.wallCost : 1;
+    if (p.cd > 0) return false;
+    if (p.ammo < cost) { if (team === this.me) sfx.dry(); p.cd = 0.2; return false; }
+    p.ammo -= cost; p.cd = wall ? RULES.cdWall : RULES.cdShot; if (!wall) p.wid = 0;
+    const o = p.eyePos(new THREE.Vector3()), d = p.lookDir(new THREE.Vector3());
+    const pl = this.plan(team, o, d, poseDist);
+    // départ visuel au bout du canon pour le joueur local
+    this.spawnProj(team, o, d, pl, wall, poseDist, this.auth);
+    if (team === this.me) { this.recoil = wall ? 1.4 : 1; (wall ? sfx.wall : sfx.shoot)(); }
+    else this.sound3d(wall ? 'wall' : 'shoot', o);
+    if (this.net) this.net.send(this.auth ? { t: 'proj', o: o.toArray(), d: d.toArray(), team, len: pl.dist, w: wall } : { t: 'fire', o: o.toArray(), d: d.toArray(), pd: poseDist, w: wall });
+    return true;
+  }
+  spawnProj(team, o, d, pl, wall, poseDist, auth) {
+    const col = TEAM_COL[team];
+    const mesh = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.BoxGeometry(wall ? 0.32 : 0.2, wall ? 0.32 : 0.2, wall ? 0.32 : 0.2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    mesh.add(core);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.setScalar(wall ? 1.6 : 1.1); mesh.add(glow);
+    const trail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.08, 1, 6, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    trail.rotation.x = Math.PI / 2; mesh.add(trail);
+    mesh.position.copy(o).addScaledVector(d, 0.6);
+    mesh.lookAt(_v.copy(mesh.position).add(d));
+    this.scene.add(mesh);
+    this.projs.push({ team, pos: mesh.position.clone(), dir: d.clone(), trav: 0.6, mode: pl.kind === 'air' ? 'air' : 'hit', len: pl.dist, poseDist, wall, mesh, core, trail, auth });
+  }
+  updateProjs(dt) {
+    for (let i = this.projs.length - 1; i >= 0; i--) {
+      const pr = this.projs[i];
+      if (pr.bomb) { if (this.updateBomb(pr, dt)) { this.scene.remove(pr.mesh); this.projs.splice(i, 1); } continue; }
+      const seg = RULES.projSpeed * dt;
+      let done = false;
+      if (pr.auth) done = this.resolveProj(pr, seg);
+      else if (pr.trav + seg >= pr.len) done = true;
+      if (!done) {
+        pr.pos.addScaledVector(pr.dir, seg); pr.trav += seg;
+        if (pr.trav > RULES.range + 2) done = true;
+      }
+      pr.mesh.position.copy(pr.pos);
+      pr.core.rotation.x += dt * 20; pr.core.rotation.y += dt * 14;
+      const tl = Math.min(pr.trav, 3); pr.trail.scale.set(1, tl, 1); pr.trail.position.set(0, 0, -tl / 2);
+      if (done) { this.scene.remove(pr.mesh); this.projs.splice(i, 1); }
+    }
+  }
+  // autorité : renvoie true si le projectile s'arrête
+  resolveProj(pr, seg) {
+    const team = pr.team, foeT = 3 - team, foe = this.players[foeT];
+    const fb = foe.box();
+    const ph = foe.alive ? rayBox(pr.pos, pr.dir, fb.min, fb.max, seg) : null;
+    const bh = this.world.raycast(pr.pos, pr.dir, seg);
+    if (ph != null && (!bh || ph < bh.dist)) {
+      const hx = pr.dir.x, hz = pr.dir.z, hl = Math.hypot(hx, hz) || 1;
+      const k = pr.wall ? 1.35 : 1;
+      this.applyPush(foeT, hx / hl * RULES.push * k, RULES.pushUp * k, hz / hl * RULES.push * k);
+      _v.copy(pr.pos).addScaledVector(pr.dir, ph);
+      this.fx('hit', _v.toArray(), team);
+      this.stats[team].hits++;
+      return true;
+    }
+    if (bh) {
+      if ((bh.v & 3) === team) { if (bh.prev) this.build(team, bh.prev, pr.dir, pr.wall); }
+      else if (bh.v & 4) this.fx('immune', [bh.cell[0] + 0.5, bh.cell[1] + 0.5, bh.cell[2] + 0.5], team);
+      else this.erase(team, bh.cell, pr.wall, pr.dir);
+      return true;
+    }
+    if (pr.mode === 'air' && pr.trav + seg >= pr.poseDist) {
+      _v.copy(pr.pos).addScaledVector(pr.dir, pr.poseDist - pr.trav);
+      this.build(team, [Math.floor(_v.x), Math.floor(_v.y), Math.floor(_v.z)], pr.dir, pr.wall);
+      return true;
+    }
+    return false;
+  }
+  build(team, cell, d, wall) {
+    const changes = [];
+    for (const c of this.shape(cell, d, wall)) if (this.canPlace(...c)) { this.world.set(c[0], c[1], c[2], team); changes.push([key(...c), team]); }
+    if (!changes.length) { this.fx('fizzle', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team); return; }
+    this.stats[team].built += changes.length;
+    this.applyFx('place', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team, changes);
+    if (this.net) this.net.send({ t: 'b', c: changes, fx: 'place', at: [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team });
+  }
+  erase(team, cell, wall, d) {
+    // le tir de mur efface aussi les blocs ennemis voisins (croix)
+    const list = wall ? [cell, [cell[0] + 1, cell[1], cell[2]], [cell[0] - 1, cell[1], cell[2]], [cell[0], cell[1] + 1, cell[2]], [cell[0], cell[1] - 1, cell[2]], [cell[0], cell[1], cell[2] + 1], [cell[0], cell[1], cell[2] - 1]] : [cell];
+    const changes = [];
+    for (const c of list) { const v = this.world.get(...c); if (v && (v & 3) !== team && !(v & 4)) { this.world.set(c[0], c[1], c[2], 0); changes.push([key(...c), 0, v]); } }
+    if (!changes.length) return;
+    this.stats[team].erased += changes.length;
+    this.applyFx('erase', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team, changes);
+    if (this.net) this.net.send({ t: 'b', c: changes, fx: 'erase', at: [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team });
+  }
+  // ---------- armes secondaires ----------
+  useWeapon(team, wid) {
+    const p = this.players[team], W = WEAPONS[wid];
+    if (!W || this.state.phase !== 'play' || !p.alive || p.cd > 0) return false;
+    if (p.ammo < W.cost) { if (team === this.me) sfx.dry(); p.cd = 0.2; return false; }
+    p.ammo -= W.cost; p.cd = W.cd; p.wid = wid;
+    const o = p.eyePos(new THREE.Vector3()), d = p.lookDir(new THREE.Vector3());
+    // effets sur soi (le tireur simule son propre corps)
+    if (W.id === 'hook') {
+      const h = this.world.raycast(o, d, 30);
+      if (h) p.hook = { pt: o.clone().addScaledVector(d, h.dist), t: 0.9 };
+    }
+    if (W.id === 'blast') { const h = this.world.raycast(o, d, 3.2); if (h) p.push(-d.x * 9, Math.max(0, -d.y) * 14, -d.z * 9); }
+    this.weaponFx(team, wid, o, d);
+    if (team === this.me) this.recoil = W.id === 'rail' ? 2 : W.id === 'blast' ? 1.8 : 1.2;
+    if (this.auth) { this.resolveWeapon(team, wid, o, d); if (this.net) this.net.send({ t: 'usefx', team, w: wid, o: o.toArray(), d: d.toArray() }); }
+    else this.net.send({ t: 'use', w: wid, o: o.toArray(), d: d.toArray() });
+    return true;
+  }
+  stepHook(p, dt) {
+    if (!p.hook) return;
+    const h = p.hook; h.t -= dt;
+    _v.copy(h.pt).sub(p.pos); _v.y -= 1;
+    const dist = _v.length();
+    if (h.t <= 0 || dist < 1.4) { p.hook = null; return; }
+    _v.multiplyScalar(1 / dist);
+    p.vel.lerp(_v.multiplyScalar(24), Math.min(1, dt * 8)); p.vel.y += 6 * dt; p.onGround = false; p.knock = 0.1;
+  }
+  weaponFx(team, wid, o, d) {
+    const W = WEAPONS[wid], col = TEAM_COL[team];
+    const start = o.clone().addScaledVector(d, 0.8).add(new THREE.Vector3(0, -0.15, 0));
+    if (W.id === 'rail' || W.id === 'hook') {
+      const maxD = W.id === 'rail' ? 60 : 30;
+      const h = this.world.raycast(o, d, maxD);
+      const end = o.clone().addScaledVector(d, h ? h.dist : maxD);
+      this.beam(start, end, W.id === 'rail' ? col : 0xdddddd, W.id === 'rail' ? 0.09 : 0.03, W.id === 'rail' ? 0.35 : (h ? 0.8 : 0.15));
+      if (h) this.flash(end, col, 1.2);
+    } else if (W.id === 'blast') {
+      for (let i = 1; i <= 4; i++) this.flash(o.clone().addScaledVector(d, i * 2), col, 1 + i * 0.9);
+    } else if (W.id === 'bomb') {
+      this.spawnBomb(team, start, d, this.auth);
+    }
+    const snd = W.id === 'rail' ? 'rail' : W.id === 'blast' ? 'blast' : W.id === 'hook' ? 'hook' : 'wall';
+    if (team === this.me) sfx[snd]?.(); else this.sound3d(snd, o);
+  }
+  beam(a, b, col, w, life) {
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(w, w, len, 6, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.copy(a).lerp(b, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _v.copy(b).sub(a).normalize());
+    m.userData = { t: life, life, beam: true }; this.scene.add(m); this.flashes.push(m);
+  }
+  spawnBomb(team, o, d, auth) {
+    const mesh = new THREE.Group();
+    mesh.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshStandardMaterial({ color: 0x222831, emissive: TEAM_COL[team], emissiveIntensity: 0.8, flatShading: true })));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: TEAM_COL[team], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); glow.scale.setScalar(1.2); mesh.add(glow);
+    mesh.position.copy(o); this.scene.add(mesh);
+    this.projs.push({ bomb: true, team, pos: o.clone(), vel: d.clone().multiplyScalar(26).add(new THREE.Vector3(0, 4, 0)), mesh, auth, t: 0 });
+  }
+  updateBomb(pr, dt) {
+    pr.t += dt; pr.vel.y -= 18 * dt;
+    const seg = pr.vel.length() * dt, dir = _d.copy(pr.vel).normalize();
+    const foe = this.players[3 - pr.team], fb = foe.box();
+    const ph = rayBox(pr.pos, dir, fb.min, fb.max, seg);
+    const bh = this.world.raycast(pr.pos, dir, seg);
+    let hitD = null;
+    if (ph != null) hitD = ph;
+    if (bh && (hitD == null || bh.dist < hitD)) hitD = bh.dist;
+    if (hitD != null || pr.t > 4) {
+      const at = pr.pos.clone().addScaledVector(dir, hitD || 0);
+      if (pr.auth) this.explode(pr.team, at);
+      return true;
+    }
+    pr.pos.addScaledVector(dir, seg); pr.mesh.position.copy(pr.pos); pr.mesh.rotation.x += dt * 8;
+    return false;
+  }
+  explode(team, at) {
+    const changes = [], r = 2.3;
+    for (let x = Math.floor(at.x - r); x <= Math.floor(at.x + r); x++) for (let y = Math.floor(at.y - r); y <= Math.floor(at.y + r); y++) for (let z = Math.floor(at.z - r); z <= Math.floor(at.z + r); z++) {
+      const v = this.world.get(x, y, z);
+      if (!v || (v & 3) === team || (v & 4)) continue;
+      if (Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y, z + 0.5 - at.z) > r) continue;
+      this.world.set(x, y, z, 0); changes.push([key(x, y, z), 0, v]);
+    }
+    this.stats[team].erased += changes.length;
+    const foeT = 3 - team, foe = this.players[foeT];
+    const c = foe.pos.clone(); c.y += 0.9;
+    const dv = c.sub(at), dist = dv.length();
+    if (dist < 4.8) { const k = 6 + 11 * (1 - dist / 4.8); const hl = Math.hypot(dv.x, dv.z) || 1; this.applyPush(foeT, dv.x / hl * k, 4 + k * 0.4, dv.z / hl * k); this.stats[team].hits++; }
+    this.applyFx('boom', at.toArray(), team, changes);
+    if (this.net) this.net.send({ t: 'b', c: changes, fx: 'boom', at: at.toArray(), team });
+  }
+  resolveWeapon(team, wid, o, d) {
+    const W = WEAPONS[wid], foeT = 3 - team, foe = this.players[foeT];
+    if (W.id === 'blast') {
+      const c = foe.pos.clone(); c.y += 0.9;
+      const v = c.sub(o), dist = v.length(); v.normalize();
+      if (dist < 9 && v.dot(d) > Math.cos(0.5) && !this.world.raycast(o, v, dist)) {
+        const hl = Math.hypot(v.x, v.z) || 1, k = 17 * (1 - dist / 14);
+        this.applyPush(foeT, v.x / hl * k, 6.5, v.z / hl * k);
+        this.fx('hit', foe.pos.clone().setY(foe.pos.y + 1).toArray(), team); this.stats[team].hits++;
+      }
+    } else if (W.id === 'rail') {
+      const pos = o.clone(); let rem = 60, pierced = 0; const changes = [];
+      while (rem > 0) {
+        const bh = this.world.raycast(pos, d, rem);
+        const fb = foe.box(), ph = rayBox(pos, d, fb.min, fb.max, rem);
+        if (ph != null && (!bh || ph < bh.dist)) {
+          const hl = Math.hypot(d.x, d.z) || 1;
+          this.applyPush(foeT, d.x / hl * 15, 5.5, d.z / hl * 15);
+          this.fx('hit', pos.clone().addScaledVector(d, ph).toArray(), team); this.stats[team].hits++;
+          break;
+        }
+        if (!bh) break;
+        if ((bh.v & 3) === team || (bh.v & 4) || pierced >= 3) break;
+        const [x, y, z] = bh.cell; this.world.set(x, y, z, 0); changes.push([key(x, y, z), 0, bh.v]); pierced++;
+        pos.addScaledVector(d, bh.dist + 0.01); rem -= bh.dist + 0.01;
+      }
+      if (changes.length) {
+        this.stats[team].erased += changes.length;
+        const [x, y, z] = unkey(changes[0][0]);
+        this.applyFx('erase', [x + 0.5, y + 0.5, z + 0.5], team, changes);
+        if (this.net) this.net.send({ t: 'b', c: changes, fx: 'erase', at: [x + 0.5, y + 0.5, z + 0.5], team });
+      }
+    }
+  }
+  applyPush(team, x, y, z) {
+    if (team === this.me || (this.bot && team === this.bot.team)) { this.players[team].push(x, y, z); if (team === this.me) { this.shake = 0.35; sfx.hit(); } }
+    else if (this.net) this.net.send({ t: 'push', v: [x, y, z] });
+  }
+  fx(kind, at, team) { this.applyFx(kind, at, team); if (this.net && this.auth) this.net.send({ t: 'fx', kind, at, team }); }
+  applyFx(kind, at, team, changes) {
+    const pos = _v.fromArray(at);
+    if (kind === 'place') { this.flash(pos, TEAM_COL[team], 1.6); this.sound3d('place', pos); }
+    else if (kind === 'erase') { for (const [k, , v] of changes) { const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v); } this.flash(pos, 0xff3355, 2); this.sound3d('erase', pos); }
+    else if (kind === 'hit') {
+      this.flash(pos, 0xffffff, 2.4);
+      if (team === this.me) { this.hitMarkT = 0.25; sfx.hitMark(); } else this.sound3d('hit', pos);
+    } else if (kind === 'boom') {
+      for (const [k, , v] of changes || []) { const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, 4); }
+      this.flash(pos, 0xffffff, 5); this.flash(pos, TEAM_COL[team], 8);
+      this.sound3d('boom', pos);
+      const dd = this.players[this.me].pos.distanceTo(pos); if (dd < 14) this.shake = Math.max(this.shake, 0.3 * (1 - dd / 14));
+    } else if (kind === 'immune') { this.flash(pos, 0xffd04a, 1.4); this.sound3d('dry', pos); }
+    else if (kind === 'fizzle') this.flash(pos, 0x888888, 0.8);
+  }
+  flash(pos, col, size) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    s.position.copy(pos); s.scale.setScalar(size); s.userData = { t: 0.3, s: size };
+    this.scene.add(s); this.flashes.push(s);
+  }
+  sound3d(name, pos) {
+    const me = this.players[this.me];
+    const dist = me.pos.distanceTo(pos);
+    const near = Math.max(0.08, 1 - dist / 45);
+    // panoramique gauche/droite selon l'orientation
+    const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
+    const pan = ((pos.x - me.pos.x) * rx + (pos.z - me.pos.z) * rz) / Math.max(dist, 1);
+    sfx[name]?.(near, pan);
+  }
+
+  // ---------- réseau ----------
+  bindNet() {
+    const n = this.net;
+    n.on('msg', m => {
+      switch (m.t) {
+        case 'p': this.foeTarget.set(m.x, m.y, m.z); this.foeYaw = m.yaw; this.foePitch = m.pitch; this.players[this.foe].wid = m.w; if (this.auth) { const f = this.players[this.foe]; f.pos.set(m.x, m.y, m.z); f.yaw = m.yaw; f.pitch = m.pitch; f.alive = true; } break;
+        case 'fire': if (this.auth) {
+          const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d).normalize();
+          const pl = this.plan(this.foe, o, d, m.pd); this.spawnProj(this.foe, o, d, pl, m.w, m.pd, true); this.sound3d(m.w ? 'wall' : 'shoot', o);
+        } break;
+        case 'use': if (this.auth && this.state.phase === 'play') {
+          const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d).normalize();
+          this.weaponFx(this.foe, m.w, o, d); this.resolveWeapon(this.foe, m.w, o, d);
+        } break;
+        case 'usefx': if (!this.auth) this.weaponFx(m.team, m.w, new THREE.Vector3().fromArray(m.o), new THREE.Vector3().fromArray(m.d)); break;
+        case 'proj': if (!this.auth) { const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d); this.spawnProj(m.team, o, d, { kind: 'hit', dist: m.len }, m.w, m.len, false); this.sound3d(m.w ? 'wall' : 'shoot', o); } break;
+        case 'b': if (!this.auth) { for (const [k, v] of m.c) this.world.setKey(k, v); this.applyFx(m.fx, m.at, m.team, m.c); } break;
+        case 'grid': if (!this.auth) this.world.load(m.list); break;
+        case 'erode': if (!this.auth) for (const [k, v] of m.c) { this.world.setKey(k, 0); const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, 3); } break;
+        case 'spawn': if (!this.auth) { const p = this.players[this.me]; p.spawn(START_CELLS[this.me], START_YAW[this.me]); p.ammo = RULES.ammoMax; this.fellSent = false; this.projs.forEach(q => this.scene.remove(q.mesh)); this.projs = []; this.hideMsg(); } break;
+        case 'st': if (!this.auth) { const prev = this.state.phase, prevScore = this.state.score[1] + this.state.score[2]; this.state = m.s; if ((m.s.phase === 'end' || m.s.phase === 'over') && (prev !== m.s.phase || prevScore !== m.s.score[1] + m.s.score[2])) this.onRoundEnd(m.s.winner, m.s.phase === 'over'); } break;
+        case 'push': this.players[this.me].push(...m.v); this.shake = 0.35; sfx.hit(); break;
+        case 'fx': if (!this.auth) this.applyFx(m.kind, m.at, m.team); break;
+        case 'fell': if (this.auth && this.state.phase === 'play') this.endRound(this.me); break;
+        case 'hello': if (this.auth) { this.names[2] = m.name || 'Joueur 2'; this.net.send({ t: 'names', n: this.names }); this.newRound(true); } break;
+        case 'names': this.names = m.n; break;
+      }
+    });
+  }
+
+  // ---------- boucle ----------
+  update(dt, input) {
+    const st = this.state, me = this.players[this.me];
+    st.t += dt;
+    // entrées locales
+    me.yaw = input.yaw; me.pitch = input.pitch;
+    const canMove = st.phase === 'play' || st.phase === 'end' || st.phase === 'over';
+    me.input.f = canMove ? input.f : 0; me.input.r = canMove ? input.r : 0; me.input.jump = canMove && input.jump;
+    this.poseDist = input.poseDist;
+    const wasGround = me.onGround, vy = me.vel.y;
+    for (const t of [1, 2]) { const p = this.players[t]; p.cd -= dt; p.ammo = Math.min(RULES.ammoMax, p.ammo + RULES.regen * dt); }
+    if (st.phase !== 'count') me.step(dt, this.world);
+    if (me.jumped) { me.jumped = false; sfx.jump(); }
+    if (!wasGround && me.onGround && vy < -6) sfx.land();
+    this.weapon = input.weapon || 0;
+    if (input.fire) { if (this.weapon === 0) this.fire(this.me, false); else this.useWeapon(this.me, this.weapon); }
+    if (input.wall) this.fire(this.me, true);
+    this.stepHook(me, dt);
+    // IA
+    if (this.bot) { this.bot.update(dt); this.stepHook(this.players[2], dt); if (st.phase !== 'count') this.players[2].step(dt, this.world); }
+    // chute
+    if (me.pos.y < P.fallY && st.phase === 'play') {
+      if (this.auth) { this.endRound(this.foe); sfx.fall(); }
+      else if (!this.fellSent) { this.fellSent = true; this.net.send({ t: 'fell' }); sfx.fall(); }
+    }
+    if (this.bot && this.players[2].pos.y < P.fallY && st.phase === 'play') this.endRound(1);
+    // autorité : phases et érosion
+    if (this.auth) {
+      if (st.phase === 'count' && st.t >= RULES.countdown) { st.phase = 'play'; st.t = 0; this.sendState(); }
+      else if (st.phase === 'end' && st.t >= 2.8) this.newRound(false);
+      if (st.phase === 'play') {
+        st.R = st.t < RULES.erosionStart ? 99 : Math.max(RULES.erosionR1, RULES.erosionR0 - (st.t - RULES.erosionStart) * (RULES.erosionR0 - RULES.erosionR1) / RULES.erosionDur);
+        this.erodeT -= dt;
+        if (st.R < 90 && this.erodeT <= 0) {
+          this.erodeT = 0.25;
+          const gone = this.world.eroded(st.R);
+          if (gone.length) {
+            for (const [k, v] of gone) { this.world.setKey(k, 0); const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, 3); }
+            sfx.crumble(0.5);
+            if (this.net) this.net.send({ t: 'erode', c: gone });
+          }
+        }
+      }
+      this.netT -= dt; if (this.net && this.netT <= 0) { this.netT = 0.2; this.sendState(); }
+    }
+    // compte à rebours (bips)
+    if (st.phase === 'count') { const n = Math.ceil(RULES.countdown - st.t); if (n !== this.lastBeep) { this.lastBeep = n; if (n > 0) sfx.beep(false); } }
+    else if (this.lastBeep !== 0 && st.phase === 'play') { this.lastBeep = 0; sfx.beep(true); this.hideMsg(); }
+    if (st.phase === 'play' && st.R < 90 && !this.warned) { this.warned = true; sfx.warn(); }
+    if (st.phase !== 'play') this.warned = false;
+    // envoi de ma position
+    if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
+    this.updateProjs(dt);
+    this.world.update(dt);
+    this.updateVisuals(dt, input);
+    this.updateHud(dt);
+  }
+
+  updateVisuals(dt, input) {
+    const me = this.players[this.me], foe = this.players[this.foe];
+    // adversaire
+    if (this.net) { foe.pos.lerp(this.foeTarget, Math.min(1, dt * 15)); foe.yaw = this.foeYaw; foe.pitch = this.foePitch; }
+    this.avatar.position.copy(foe.pos); this.avatar.rotation.y = foe.yaw; this.avatar.userData.head.rotation.x = foe.pitch;
+    this.avatar.visible = foe.pos.y > P.fallY - 30;
+    if (dt > 0) { const sp = Math.hypot(foe.pos.x - this.foeLast.x, foe.pos.z - this.foeLast.z) / dt; this.foeSpeed += (sp - this.foeSpeed) * Math.min(1, dt * 10); this.foeLast.copy(foe.pos); }
+    if (this.soldier) {
+      this.avatar.userData.head.rotation.x = 0;
+      this.soldier.update(dt, this.foeSpeed, foe.pitch, Math.abs(foe.pos.y - this.foeAirY) > 0.05);
+      if (foe.wid !== this.foeShownW && foe.wid != null) { this.foeShownW = foe.wid; this.soldier.setWeapon(foe.wid); }
+    }
+    this.foeAirY = foe.pos.y;
+    // caméra
+    me.eyePos(this.camera.position);
+    this.shake = Math.max(0, this.shake - dt);
+    const sh = this.shake * 0.08;
+    this.camera.rotation.set(me.pitch + (Math.random() - 0.5) * sh, me.yaw + (Math.random() - 0.5) * sh, 0);
+    // arme
+    const spd = Math.hypot(me.vel.x, me.vel.z);
+    this.bob += dt * (me.onGround ? spd * 1.6 : 0);
+    this.recoil = Math.max(0, this.recoil - dt * 7);
+    // changement d'arme : l'arme descend puis remonte
+    if (this.weapon !== this.shownWeapon) { this.gunSwap += dt * 6; if (this.gunSwap >= 1) { this.viewGuns[this.shownWeapon].group.visible = false; this.shownWeapon = this.weapon; this.viewGuns[this.weapon].group.visible = true; } }
+    else this.gunSwap = Math.max(0, this.gunSwap - dt * 6);
+    const sw = Math.min(1, this.gunSwap), bobA = 0.01 * Math.min(1, spd / 4);
+    this.gun.position.set(0.15 + Math.sin(this.bob) * bobA, -0.155 + Math.abs(Math.cos(this.bob)) * bobA * 0.8 + this.recoil * 0.01 - sw * 0.25, -0.34 + this.recoil * 0.05);
+    this.gun.rotation.set(this.recoil * 0.1 - sw * 0.5, 0.04 + Math.sin(this.bob * 0.5) * bobA, 0);
+    const cell = this.viewGuns[this.shownWeapon].cell; if (cell) { cell.rotation.z += dt * 2; cell.material.emissiveIntensity = 0.6 + (me.ammo / RULES.ammoMax) * 2.2; }
+    const ammoF = me.ammo / RULES.ammoMax;
+    this.gun.userData.core.material.emissiveIntensity = 0.4 + ammoF * 1.6;
+    this.gun.userData.cube.rotation.y += dt * 3; this.gun.userData.cube.rotation.x += dt * 2;
+    // aperçu fantôme / cible
+    const o = me.eyePos(_o), d = me.lookDir(_d);
+    const pl = this.plan(this.me, o, d, this.poseDist);
+    this.aim = pl.kind;
+    this.ghostCells.forEach(b => b.visible = false); this.target.visible = false;
+    if (st_play(this.state) && (pl.kind === 'build' || pl.kind === 'air')) {
+      const cells = this.shape(pl.cell, d, input.wallHeld);
+      cells.forEach((c, i) => { const b = this.ghostCells[i]; if (!b) return; b.position.set(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5); b.visible = this.canPlace(...c); });
+    } else if (pl.kind === 'erase' || pl.kind === 'immune') {
+      this.target.position.set(pl.cell[0] + 0.5, pl.cell[1] + 0.5, pl.cell[2] + 0.5); this.target.visible = true;
+      this.target.material.color.set(pl.kind === 'erase' ? 0xff3355 : 0xffd04a);
+    }
+    // anneau d'érosion
+    const R = this.state.R;
+    this.ring.visible = R < 60; if (this.ring.visible) { this.ring.scale.set(R, 1, R); this.ring.position.y = 0; this.ring.material.opacity = 0.12 + Math.sin(performance.now() / 150) * 0.05; }
+    // éclats
+    for (let i = this.flashes.length - 1; i >= 0; i--) { const f = this.flashes[i]; f.userData.t -= dt;
+      if (f.userData.beam) { f.material.opacity = Math.max(0, f.userData.t / f.userData.life) * 0.9; if (f.userData.t <= 0) { this.scene.remove(f); f.geometry.dispose(); this.flashes.splice(i, 1); } continue; } const k = f.userData.t / 0.3; f.scale.setScalar(f.userData.s * (1.6 - k * 0.6)); f.material.opacity = Math.max(0, k); if (f.userData.t <= 0) { this.scene.remove(f); this.flashes.splice(i, 1); } }
+    // décor
+    const t = performance.now() / 1000;
+    for (const r of this.rocks) { r.rotation.y += r.userData.spin * dt; r.position.y += Math.sin(t * 0.4 + r.userData.bob) * 0.01; }
+    for (const c of this.clouds) { c.position.x += dt * 1.2; if (c.position.x > 280) c.position.x = -280; }
+    this.sky.position.copy(this.camera.position);
+    this.sun.position.set(me.pos.x * 0 + 30, 45, -40); this.sun.target.position.set(0, 0, 0);
+  }
+
+  // ---------- HUD ----------
+  showMsg(big, small, cls = '') { const m = $('msg'); m.className = 'show ' + cls; $('msgBig').textContent = big; $('msgSmall').textContent = small || ''; }
+  hideMsg() { $('msg').className = ''; }
+  updateHud(dt) {
+    const st = this.state, me = this.players[this.me];
+    if (st.phase === 'count') { const n = Math.ceil(RULES.countdown - st.t); this.showMsg(n > 0 ? String(n) : 'GO', `Manche ${st.round} · construis ta base !`); }
+    $('s1').textContent = st.score[1]; $('s2').textContent = st.score[2];
+    $('n1').textContent = this.names[1]; $('n2').textContent = this.names[2];
+    const tt = st.phase === 'play' ? st.t : 0;
+    const left = RULES.erosionStart - tt;
+    $('timer').textContent = st.phase !== 'play' ? `Manche ${st.round}` : left > 0 ? `Érosion dans ${Math.ceil(left)} s` : `⚠ Le vide ronge l’arène · ${st.R.toFixed(0)} m`;
+    $('timer').classList.toggle('warn', st.phase === 'play' && left <= 10);
+    // munitions
+    const segs = $('ammo').children, a = me.ammo;
+    for (let i = 0; i < segs.length; i++) segs[i].className = a >= i + 1 ? 'on' : a > i ? 'part' : '';
+    $('ammoN').textContent = Math.floor(a);
+    const ws = $('weapons').children;
+    for (let i = 0; i < ws.length; i++) { ws[i].classList.toggle('on', i === this.weapon); ws[i].classList.toggle('poor', WEAPONS[i].cost > a); }
+    if (this.weapon !== this.lastWeapon) { this.lastWeapon = this.weapon; $('wname').textContent = WEAPONS[this.weapon].name + ' — ' + WEAPONS[this.weapon].desc; $('wname').classList.remove('fade'); void $('wname').offsetWidth; $('wname').classList.add('fade'); }
+    $('pose').textContent = this.aim === 'air' ? `${this.poseDist} m` : this.aim === 'build' ? 'coller' : this.aim === 'erase' ? 'effacer' : this.aim === 'player' ? 'pousser' : this.aim === 'immune' ? 'protégé' : '';
+    const ch = $('cross'); ch.className = this.aim === 'player' ? 'foe' : this.aim === 'erase' ? 'erase' : '';
+    this.hitMarkT -= dt; $('hitmark').style.opacity = this.hitMarkT > 0 ? 1 : 0;
+    // altitude / vide
+    const danger = me.pos.y < -4 ? Math.min(1, (-4 - me.pos.y) / 18) : 0;
+    $('vignette').style.opacity = danger;
+    this.drawMinimap();
+  }
+  drawMinimap() {
+    const g = this.mm, W = 180, S = W / 76, cx = W / 2;
+    g.clearRect(0, 0, W, W);
+    g.fillStyle = 'rgba(8,10,20,.55)'; g.beginPath(); g.arc(cx, cx, cx - 1, 0, 7); g.fill();
+    const top = new Map();
+    for (const [k, v] of this.world.cells) { const [x, y, z] = unkey(k); const kk = x * 1000 + z; const o = top.get(kk); if (!o || o.y < y) top.set(kk, { x, y, z, v }); }
+    for (const c of top.values()) {
+      g.fillStyle = (c.v & 4) ? '#ffd04a' : (c.v & 3) === 1 ? '#2fd6ff' : '#ff7a2f';
+      g.globalAlpha = 0.55 + Math.max(-0.3, Math.min(0.45, c.y / 20));
+      g.fillRect(cx + c.x * S, cx + c.z * S, S + 0.4, S + 0.4);
+    }
+    g.globalAlpha = 1;
+    const R = this.state.R;
+    if (R < 60) { g.strokeStyle = '#ff2a4a'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cx, R * S, 0, 7); g.stroke(); }
+    for (const t of [1, 2]) {
+      const p = this.players[t]; const x = cx + p.pos.x * S, z = cx + p.pos.z * S;
+      g.fillStyle = t === 1 ? '#bff4ff' : '#ffd9c2'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(x - Math.sin(p.yaw) * 7, z - Math.cos(p.yaw) * 7);
+      g.lineTo(x + Math.cos(p.yaw) * 4, z - Math.sin(p.yaw) * 4); g.lineTo(x - Math.cos(p.yaw) * 4, z + Math.sin(p.yaw) * 4); g.closePath(); g.fill(); g.stroke();
+    }
+  }
+
+  render() {
+    const R = this.R;
+    R.autoClear = true;
+    R.render(this.scene, this.camera);
+    R.autoClear = false; R.clearDepth();
+    R.render(this.viewScene, this.viewCam);
+    R.autoClear = true;
+  }
+  resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.viewCam.aspect = w / h; this.viewCam.updateProjectionMatrix(); }
+  dispose() { this.disposed = true; }
+}
+const st_play = s => s.phase === 'play';

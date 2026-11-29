@@ -1,0 +1,136 @@
+// Monde voxel : grille de blocs (équipe 1 / 2, blocs de départ), rendu instancié, lancer de rayon voxel, érosion.
+import * as THREE from 'three';
+
+export const TEAM_COL = { 1: 0x2fd6ff, 2: 0xff7a2f };
+export const START_CELLS = { 1: [-15, -1, 0], 2: [14, -1, 0] };
+const OFF = 128, SPAN = 256;
+export const key = (x, y, z) => ((x + OFF) * SPAN + (y + OFF)) * SPAN + (z + OFF);
+export const unkey = k => { const z = k % SPAN - OFF; k = (k - (z + OFF)) / SPAN; const y = k % SPAN - OFF; const x = (k - (y + OFF)) / SPAN - OFF; return [x, y, z]; };
+
+function blockTex(col, starter) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const base = new THREE.Color(col);
+  g.fillStyle = '#' + base.clone().multiplyScalar(0.55).getHexString(); g.fillRect(0, 0, 128, 128);
+  // bruit léger
+  for (let i = 0; i < 900; i++) { const v = Math.random() * 30 - 15; g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v) / 160})`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
+  const grd = g.createLinearGradient(0, 0, 128, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,.18)'); grd.addColorStop(1, 'rgba(0,0,0,.18)');
+  g.fillStyle = grd; g.fillRect(8, 8, 112, 112);
+  g.strokeStyle = starter ? '#ffe27a' : '#' + base.getHexString(); g.lineWidth = starter ? 12 : 7; g.strokeRect(5, 5, 118, 118);
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.strokeRect(14, 14, 100, 100);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function glowTex(col, starter) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = starter ? '#ffd04a' : '#' + new THREE.Color(col).getHexString(); g.lineWidth = starter ? 10 : 5; g.strokeRect(5, 5, 118, 118);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+export class World {
+  constructor(scene) {
+    this.scene = scene;
+    this.cells = new Map(); // key -> team (1|2) + 4 si bloc de départ
+    this.dirty = true;
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    this.meshes = {};
+    for (const [team, starter] of [[1, 0], [2, 0], [1, 1], [2, 1]]) {
+      const col = TEAM_COL[team];
+      const mat = new THREE.MeshStandardMaterial({ map: blockTex(col, starter), emissive: 0xffffff, emissiveMap: glowTex(col, starter), emissiveIntensity: starter ? 1.2 : 0.9, roughness: 0.55, metalness: 0.1 });
+      const m = new THREE.InstancedMesh(geo, mat, starter ? 4 : 4000);
+      m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
+      scene.add(m); this.meshes[team + starter * 4] = m;
+    }
+    this.erosionR = 99;
+    this.debris = [];
+    this.debrisGeo = new THREE.BoxGeometry(0.33, 0.33, 0.33);
+  }
+  clear() { this.cells.clear(); this.dirty = true; }
+  get(x, y, z) { return this.cells.get(key(x, y, z)) || 0; }
+  solid(x, y, z) { return this.cells.has(key(x, y, z)); }
+  set(x, y, z, v) { const k = key(x, y, z); if (v) this.cells.set(k, v); else this.cells.delete(k); this.dirty = true; }
+  setKey(k, v) { if (v) this.cells.set(k, v); else this.cells.delete(k); this.dirty = true; }
+  reset() {
+    this.clear();
+    for (const t of [1, 2]) { const [x, y, z] = START_CELLS[t]; this.set(x, y, z, t + 4); }
+    this.erosionR = 99;
+  }
+  snapshot() { return [...this.cells.entries()]; }
+  load(list) { this.cells = new Map(list); this.dirty = true; }
+  rebuild() {
+    if (!this.dirty) return; this.dirty = false;
+    const counts = { 1: 0, 2: 0, 5: 0, 6: 0 };
+    const m4 = new THREE.Matrix4();
+    for (const [k, v] of this.cells) {
+      const [x, y, z] = unkey(k);
+      const mesh = this.meshes[v]; if (!mesh || counts[v] >= mesh.instanceMatrix.count) continue;
+      m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      mesh.setMatrixAt(counts[v]++, m4);
+    }
+    for (const v in counts) { const mesh = this.meshes[v]; mesh.count = counts[v]; mesh.instanceMatrix.needsUpdate = true; }
+  }
+  // Débris qui tombent quand un bloc est effacé / érodé
+  crumble(x, y, z, team, n = 6) {
+    const mat = this.meshes[team & 3]?.material || this.meshes[1].material;
+    for (let i = 0; i < n; i++) {
+      const d = new THREE.Mesh(this.debrisGeo, mat);
+      d.position.set(x + 0.2 + Math.random() * 0.6, y + 0.2 + Math.random() * 0.6, z + 0.2 + Math.random() * 0.6);
+      d.userData.v = new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4);
+      d.userData.r = new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      d.userData.t = 2.5;
+      this.scene.add(d); this.debris.push(d);
+    }
+    if (this.debris.length > 260) for (const d of this.debris.splice(0, this.debris.length - 260)) this.scene.remove(d);
+  }
+  update(dt) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i], u = d.userData;
+      u.v.y -= 18 * dt; d.position.addScaledVector(u.v, dt);
+      d.rotation.x += u.r.x * dt; d.rotation.y += u.r.y * dt; d.rotation.z += u.r.z * dt;
+      u.t -= dt; d.scale.setScalar(Math.max(0.01, Math.min(1, u.t)));
+      if (u.t <= 0) { this.scene.remove(d); this.debris.splice(i, 1); }
+    }
+    this.rebuild();
+  }
+  // Cellules hors du rayon d'érosion (distance horizontale du centre de la cellule)
+  eroded(r) {
+    const out = [];
+    for (const [k, v] of this.cells) { const [x, , z] = unkey(k); if (Math.hypot(x + 0.5, z + 0.5) > r) out.push([k, v]); }
+    return out;
+  }
+  // Lancer de rayon voxel (Amanatides & Woo). Renvoie la première cellule pleine + la cellule d'avant.
+  raycast(o, d, maxDist) {
+    let x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
+    const sx = Math.sign(d.x), sy = Math.sign(d.y), sz = Math.sign(d.z);
+    const tdx = sx ? Math.abs(1 / d.x) : Infinity, tdy = sy ? Math.abs(1 / d.y) : Infinity, tdz = sz ? Math.abs(1 / d.z) : Infinity;
+    let tmx = sx > 0 ? (x + 1 - o.x) * tdx : sx < 0 ? (o.x - x) * tdx : Infinity;
+    let tmy = sy > 0 ? (y + 1 - o.y) * tdy : sy < 0 ? (o.y - y) * tdy : Infinity;
+    let tmz = sz > 0 ? (z + 1 - o.z) * tdz : sz < 0 ? (o.z - z) * tdz : Infinity;
+    let px = x, py = y, pz = z, t = 0;
+    if (this.solid(x, y, z)) return { cell: [x, y, z], prev: null, dist: 0, v: this.get(x, y, z) };
+    while (t <= maxDist) {
+      px = x; py = y; pz = z;
+      if (tmx < tmy && tmx < tmz) { x += sx; t = tmx; tmx += tdx; }
+      else if (tmy < tmz) { y += sy; t = tmy; tmy += tdy; }
+      else { z += sz; t = tmz; tmz += tdz; }
+      if (t > maxDist) break;
+      if (this.solid(x, y, z)) return { cell: [x, y, z], prev: [px, py, pz], dist: t, v: this.get(x, y, z) };
+    }
+    return null;
+  }
+}
+
+// Rayon contre boîte (joueur) : renvoie la distance ou null
+export function rayBox(o, d, min, max, maxDist) {
+  let t0 = 0, t1 = maxDist;
+  for (const a of ['x', 'y', 'z']) {
+    if (Math.abs(d[a]) < 1e-9) { if (o[a] < min[a] || o[a] > max[a]) return null; continue; }
+    let ta = (min[a] - o[a]) / d[a], tb = (max[a] - o[a]) / d[a];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return null;
+  }
+  return t0;
+}
