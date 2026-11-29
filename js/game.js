@@ -61,6 +61,12 @@ export class Game {
     this.foeLast = new THREE.Vector3(); this.foeSpeed = 0;
     this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), new THREE.MeshBasicMaterial({ color: TEAM_COL[this.foe], transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.bubble.position.y = 0.95; this.avatar.add(this.bubble);
+    // pseudo au-dessus de l'adversaire
+    this.tagCanvas = document.createElement('canvas'); this.tagCanvas.width = 256; this.tagCanvas.height = 64;
+    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(this.tagCanvas), transparent: true, depthTest: false, depthWrite: false }));
+    this.tag.scale.set(1.6, 0.4, 1); this.tag.position.y = 2.3; this.tag.renderOrder = 13; this.tag.userData.isGhost = true; this.avatar.add(this.tag);
+    this.drawTag();
+    this.tutoT = opts.tuto ? 0 : -1; this.tutoStep = 0;
     this.recoil = 0; this.bob = 0;
     // aperçu
     const gm = new THREE.MeshBasicMaterial({ color: TEAM_COL[this.me], transparent: true, opacity: 0.22, depthWrite: false });
@@ -167,6 +173,29 @@ export class Game {
     this.hemi.intensity = this.theme.hemiI + f * 3.5;
     this.sky.material.uniforms.flash && (this.sky.material.uniforms.flash.value = f);
   }
+  drawTag() {
+    const g = this.tagCanvas.getContext('2d'), name = this.names[this.foe] || '';
+    g.clearRect(0, 0, 256, 64); g.font = '600 30px Chakra Petch, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const w = Math.min(250, g.measureText(name).width + 28);
+    g.fillStyle = 'rgba(8,10,20,.6)'; g.beginPath(); g.roundRect(128 - w / 2, 10, w, 44, 12); g.fill();
+    g.fillStyle = '#' + new THREE.Color(TEAM_COL[this.foe]).getHexString(); g.fillText(name, 128, 33);
+    this.tag.material.map.needsUpdate = true; this.tagName = name;
+  }
+  // indicateur de direction quand je suis poussé (v = vecteur de poussée)
+  hitFrom(v) {
+    const me = this.players[this.me];
+    const a = Math.atan2(v[0], v[2]) - me.yaw; // direction d'où vient le tir (opposée à la poussée)
+    const el = $('hitdir'); el.style.transform = `translate(-50%,-50%) rotate(${-a}rad)`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
+  tutorial(dt) {
+    if (this.tutoT < 0 || this.state.phase !== 'play') return;
+    this.tutoT += dt;
+    const steps = [[0.5, '🎯 Vise le vide et clic gauche : un bloc se pose (R / F = distance)'], [6, '🧱 Construis un pont vers l’adversaire · clic droit = mur de protection'],
+      [12, '💥 Tire sur ses blocs pour les effacer… et le faire tomber !'], [18, '🔁 1 à 5 = armes · E = bloc rebond / blindé · C = viser'], [24, '⚡ Attrape les orbes dorées pour une surcharge d’énergie']];
+    if (this.tutoStep < steps.length && this.tutoT >= steps[this.tutoStep][0]) this.toast(steps[this.tutoStep++][1]);
+    if (this.tutoStep >= steps.length) this.tutoT = -1;
+  }
   // ---------- manches ----------
   newRound(first) {
     const st = this.state;
@@ -212,7 +241,8 @@ export class Game {
     this.showMsg(over ? (winner === this.me ? 'VICTOIRE' : 'DÉFAITE') : (winner === this.me ? 'MANCHE GAGNÉE' : 'MANCHE PERDUE'),
       over ? `${this.state.score[1]} – ${this.state.score[2]}` + (this.auth ? ' · Entrée pour rejouer' : ' · en attente de l’hôte') : (this.state.cause || `${this.names[3 - winner]} est tombé dans le vide`), winner === this.me ? 'good' : 'bad');
   }
-  restart() { if (!this.auth || this.state.phase !== 'over') return; $('stats').classList.add('hide'); this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
+  restart() { if (this.state.phase === 'over' && !this.auth && this.net) { this.net.send({ t: 'rematch' }); this.toast('🔁 Demande de revanche envoyée'); return; }
+    if (!this.auth || this.state.phase !== 'over') return; $('stats').classList.add('hide'); this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
   sendState() { if (this.net && this.auth) this.net.send({ t: 'st', s: this.state, stats: this.stats }); }
 
   // ---------- tirs ----------
@@ -528,7 +558,7 @@ export class Game {
   applyPush(team, x, y, z, kind = 'tir') {
     if (this.shielded()) { const p = this.players[team].pos; this.fx('immune', [p.x, p.y + 1, p.z], 3 - team); return; }
     this.markHit(team, kind);
-    if (team === this.me || (this.bot && team === this.bot.team)) { this.players[team].push(x, y, z); if (team === this.me) { this.shake = 0.35; sfx.hit(); } }
+    if (team === this.me || (this.bot && team === this.bot.team)) { this.players[team].push(x, y, z); if (team === this.me) { this.shake = 0.35; sfx.hit(); this.hitFrom([x, y, z]); } }
     else if (this.net) this.net.send({ t: 'push', v: [x, y, z] });
   }
   fx(kind, at, team) { this.applyFx(kind, at, team); if (this.net && this.auth) this.net.send({ t: 'fx', kind, at, team }); }
@@ -583,7 +613,8 @@ export class Game {
         case 'erode': if (!this.auth) for (const [k, v] of m.c) { this.world.setKey(k, 0); const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, 3); } break;
         case 'spawn': if (!this.auth) { $('stats').classList.add('hide'); this.clearOrbs(); const p = this.players[this.me]; p.spawn(START_CELLS[this.me], START_YAW[this.me]); p.ammo = RULES.ammoMax; this.fellSent = false; this.projs.forEach(q => this.scene.remove(q.mesh)); this.projs = []; this.hideMsg(); } break;
         case 'st': if (!this.auth) { if (m.stats) this.stats = m.stats; const prev = this.state.phase, prevScore = this.state.score[1] + this.state.score[2]; this.state = m.s; if ((m.s.phase === 'end' || m.s.phase === 'over') && (prev !== m.s.phase || prevScore !== m.s.score[1] + m.s.score[2])) this.onRoundEnd(m.s.winner, m.s.phase === 'over'); } break;
-        case 'push': this.players[this.me].push(...m.v); this.shake = 0.35; sfx.hit(); break;
+        case 'push': this.players[this.me].push(...m.v); this.shake = 0.35; sfx.hit(); this.hitFrom(m.v); break;
+        case 'rematch': if (this.auth) this.toast(`🔁 ${this.names[this.foe]} veut une revanche · Entrée pour relancer`); break;
         case 'fx': if (!this.auth) this.applyFx(m.kind, m.at, m.team); break;
         case 'fell': if (this.auth && this.state.phase === 'play') this.endRound(this.me); break;
         case 'hello': if (this.auth) { this.names[2] = m.name || 'Joueur 2'; this.net.send({ t: 'names', n: this.names }); this.newRound(true); } break;
@@ -652,6 +683,8 @@ export class Game {
     if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
     if (this.themeRound !== st.round) { this.themeRound = st.round; this.applyTheme(st.round - 1); }
     this.updateWeather(dt);
+    this.tutorial(dt);
+    if (this.tagName !== this.names[this.foe]) this.drawTag();
     this.updateProjs(dt);
     this.updateOrbs(dt);
     // bruits de pas

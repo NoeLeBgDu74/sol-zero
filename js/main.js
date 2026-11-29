@@ -95,7 +95,8 @@ let game = null, net = null;
 function start(mode, opts = {}) {
   $('menu').classList.add('hide'); $('lobby').classList.add('hide');
   $('hud').classList.remove('hide');
-  game = new Game(renderer, mode, net, { fov: settings.fov, ...opts });
+  const tuto = !store.get('tutoDone', false); if (tuto) store.set('tutoDone', true);
+  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, ...opts });
   window.__game = game;
   const me = game.me;
   document.documentElement.style.setProperty('--me', me === 1 ? 'var(--c1)' : 'var(--c2)');
