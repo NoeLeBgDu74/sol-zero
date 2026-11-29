@@ -43,6 +43,9 @@ export const sfx = {
   blast(near = 1, pan = 0) { noise(0.4, 500, 0.6, 0.4 * near, 'lowpass', clampPan(pan)); tone('sine', 90, 40, 0.35, 0.3 * near, clampPan(pan)); },
   hook(near = 1, pan = 0) { tone('square', 1200, 400, 0.12, 0.08 * near, clampPan(pan)); noise(0.25, 4000, 2, 0.08 * near, 'bandpass', clampPan(pan)); },
   boom(near = 1, pan = 0) { noise(0.9, 180, 0.5, 0.55 * near, 'lowpass', clampPan(pan)); tone('sine', 70, 30, 0.8, 0.4 * near, clampPan(pan)); },
+  step(near = 1, pan = 0) { noise(0.06, 900 + Math.random() * 500, 1.2, 0.1 * near, 'bandpass', clampPan(pan)); tone('sine', 110, 70, 0.06, 0.06 * near, clampPan(pan)); },
+  orb(near = 1, pan = 0) { [660, 880, 1320].forEach((f, i) => setTimeout(() => tone('triangle', f, f * 1.01, 0.18, 0.18 * near, clampPan(pan)), i * 60)); },
+  orbSpawn(near = 1, pan = 0) { tone('sine', 1500, 1800, 0.5, 0.08 * Math.max(near, 0.4), clampPan(pan)); },
   crumble(near = 1) { noise(0.35, 200, 0.7, 0.18 * near, 'lowpass'); },
   warn() { tone('sawtooth', 220, 200, 0.5, 0.12); },
 };

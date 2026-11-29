@@ -31,7 +31,7 @@ const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) $('code').value = urlCode.toUpperCase();
 
 // ---------- entrées ----------
-const input = { f: 0, r: 0, jump: false, yaw: 0, pitch: 0, fire: false, wall: false, wallHeld: false, weapon: 0, poseDist: 5 };
+const input = { mdx: 0, mdy: 0, zoom: false, f: 0, r: 0, jump: false, yaw: 0, pitch: 0, fire: false, wall: false, wallHeld: false, weapon: 0, poseDist: 5 };
 const keys = new Set(); let mouseL = false, wallClick = false;
 window.__input = input;
 let wheelAcc = 0, wheelT = 0;
@@ -58,7 +58,9 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
   const k = 0.0022 * settings.sens;
-  input.yaw -= e.movementX * k; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - e.movementY * k));
+  const zk = game && game.zoom > 0.5 ? (game.shownWeapon === 3 ? 0.4 : 0.75) : 1;
+  input.mdx += e.movementX; input.mdy += e.movementY;
+  input.yaw -= e.movementX * k * zk; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - e.movementY * k * zk));
 });
 addEventListener('wheel', e => {
   if (!game || document.pointerLockElement !== canvas) return;
@@ -145,7 +147,9 @@ function frame(now) {
     input.r = locked ? (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) : 0;
     input.jump = locked && keys.has('Space');
     input.fire = locked && mouseL; input.wall = locked && wallClick; wallClick = false;
+    input.zoom = locked && keys.has('KeyC');
     game.update(dt, input);
+    input.mdx = 0; input.mdy = 0;
     game.render();
     $('net').textContent = net ? (net.conn ? `En ligne · ${net.ping} ms` : 'Hors ligne') : 'Entraînement';
   } else {

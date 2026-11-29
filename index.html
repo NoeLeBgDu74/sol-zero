@@ -93,6 +93,12 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 #stats { position:absolute; left:50%; top:52%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 20px; }
 #stats table { border-collapse:collapse; font-family:'Chakra Petch'; } #stats td { font-size:22px; font-weight:700; text-align:center; padding:4px 18px; } #stats th { font:500 13px Inter; color:var(--mute); padding:4px 10px; }
 #stats .c1 { color:var(--c1); font-size:15px; } #stats .c2 { color:var(--c2); font-size:15px; }
+#toast { position:absolute; left:50%; top:22%; transform:translateX(-50%); font:700 18px 'Chakra Petch'; color:#ffd76a; text-shadow:0 2px 10px #000; opacity:0; white-space:nowrap; }
+#toast.show { animation:toast 2.6s forwards; } @keyframes toast { 0% { opacity:0; transform:translate(-50%,10px); } 10%,75% { opacity:1; transform:translate(-50%,0); } 100% { opacity:0; } }
+#ammo.boost i.on { background:#ffd76a; box-shadow:0 0 8px #ffd76a; }
+#scope { position:absolute; inset:0; opacity:0; transition:opacity .1s; background:radial-gradient(circle at center, transparent 0, transparent 31vmin, rgba(0,0,0,.96) 31.4vmin); }
+#scope.on { opacity:1; } #scope .ring { position:absolute; left:50%; top:50%; width:62vmin; height:62vmin; transform:translate(-50%,-50%); border-radius:50%; box-shadow:inset 0 0 40px rgba(0,0,0,.8);
+  background:linear-gradient(#000,#000) center/1px 100% no-repeat, linear-gradient(#000,#000) center/100% 1px no-repeat; }
 #net { position:absolute; left:14px; bottom:14px; font:600 12px 'Chakra Petch'; color:var(--mute); }
 #clickTo { position:fixed; inset:0; z-index:15; display:flex; align-items:center; justify-content:center; background:rgba(5,7,16,.55); cursor:pointer; }
 #clickTo .card { width:min(520px,100%); text-align:center; }
@@ -109,6 +115,8 @@ input[type=range] { width:100%; accent-color:var(--c1); }
   <div id="cross"></div><div id="hitmark"></div><div id="pose"></div>
   <div id="msg"><div id="msgBig"></div><div id="msgSmall"></div></div>
   <div id="stats" class="hide"></div>
+  <div id="toast"></div>
+  <div id="scope"><div class="ring"></div></div>
   <div id="bottom">
     <div id="wname"></div>
     <div id="weapons"></div>
@@ -157,6 +165,7 @@ input[type=range] { width:100%; accent-color:var(--c1); }
             <kbd>Clic droit</kbd><span>mur 3×2 (plaque 3×3 si tu vises en bas) · 5 énergie</span>
             <kbd>1 à 5 / molette</kbd><span>changer d’arme</span>
             <kbd>R / F</kbd><span>distance de pose (+ / −)</span>
+            <kbd>C</kbd><span>viser (lunette avec le Rail)</span>
             <kbd>Échap</kbd><span>pause</span>
           </div>
           <div class="wlist" id="wlist"></div>

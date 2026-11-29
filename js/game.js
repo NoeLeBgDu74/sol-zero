@@ -76,6 +76,7 @@ export class Game {
     this.mm = $('minimap').getContext('2d');
     this.hitMarkT = 0; this.shake = 0; this.fellSent = false; this.netT = 0; this.erodeT = 0;
     this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } };
+    this.clock = 0; this.lastHit = { 1: null, 2: null }; this.orbs = new Map(); this.orbT = 10; this.orbId = 0; this.stepAcc = 0; this.foeStepAcc = 0; this.zoom = 0;
     if (mode === 'solo') this.bot = new Bot(this, 2, opts.difficulty || 1);
     if (net) this.bindNet();
     if (this.auth) this.newRound(true);
@@ -141,7 +142,8 @@ export class Game {
   newRound(first) {
     const st = this.state;
     if (first) { st.score = { 1: 0, 2: 0 }; st.round = 0; }
-    st.round++; st.phase = 'count'; st.t = 0; st.R = 99; st.winner = 0;
+    st.round++; st.phase = 'count'; st.t = 0; st.R = 99; st.winner = 0; st.cause = '';
+    this.lastHit = { 1: null, 2: null }; this.clearOrbs(); this.orbT = 12;
     this.world.reset();
     for (const t of [1, 2]) { const p = this.players[t]; p.spawn(START_CELLS[t], START_YAW[t]); p.ammo = RULES.ammoMax; p.cd = 0; }
     this.projs.forEach(p => this.scene.remove(p.mesh)); this.projs = [];
@@ -149,8 +151,22 @@ export class Game {
     if (this.net && this.auth) { this.net.send({ t: 'grid', list: this.world.snapshot() }); this.net.send({ t: 'spawn' }); this.sendState(); }
     if (this.bot) this.bot.reset();
   }
+  markHit(victim, kind) { this.lastHit[victim] = { kind, t: this.clock }; }
+  // un bloc effacé était-il sous les pieds de l'adversaire ?
+  checkUnder(changes, team) {
+    const v = this.players[3 - team]; if (!changes.length) return;
+    const b = v.box(), y = Math.floor(v.pos.y - 0.05);
+    for (const [k] of changes) { const [x, cy, z] = unkey(k); if (cy === y && b.max.x > x && b.min.x < x + 1 && b.max.z > z && b.min.z < z + 1) { this.markHit(3 - team, 'sol'); return; } }
+  }
+  causeText(winner) {
+    const L = 3 - winner, lh = this.lastHit[L], W = this.names[winner], N = this.names[L];
+    if (lh && this.clock - lh.t < 5) return ({ tir: `${W} a poussé ${N} dans le vide`, souffle: `${W} a soufflé ${N} d’un coup de Pousseur`, bombe: `${W} a fait sauter ${N}`, sol: `${W} a effacé le sol sous ${N}` })[lh.kind] || `${N} est tombé`;
+    if (this.state.R < 90) return `${N} a été avalé par l’érosion`;
+    return `${N} est tombé tout seul`;
+  }
   endRound(winner) {
     const st = this.state; if (st.phase !== 'play' && st.phase !== 'count') return;
+    st.cause = this.causeText(winner);
     st.score[winner]++; st.winner = winner; st.t = 0;
     st.phase = st.score[winner] >= RULES.winScore ? 'over' : 'end';
     this.sendState();
@@ -165,7 +181,7 @@ export class Game {
       box.classList.remove('hide');
     } else box.classList.add('hide');
     this.showMsg(over ? (winner === this.me ? 'VICTOIRE' : 'DÉFAITE') : (winner === this.me ? 'MANCHE GAGNÉE' : 'MANCHE PERDUE'),
-      over ? `${this.state.score[1]} – ${this.state.score[2]}` + (this.auth ? ' · Entrée pour rejouer' : ' · en attente de l’hôte') : `${this.names[3 - winner]} est tombé dans le vide`, winner === this.me ? 'good' : 'bad');
+      over ? `${this.state.score[1]} – ${this.state.score[2]}` + (this.auth ? ' · Entrée pour rejouer' : ' · en attente de l’hôte') : (this.state.cause || `${this.names[3 - winner]} est tombé dans le vide`), winner === this.me ? 'good' : 'bad');
   }
   restart() { if (!this.auth || this.state.phase !== 'over') return; $('stats').classList.add('hide'); this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
   sendState() { if (this.net && this.auth) this.net.send({ t: 'st', s: this.state, stats: this.stats }); }
@@ -314,7 +330,7 @@ export class Game {
     const changes = [];
     for (const c of list) { const v = this.world.get(...c); if (v && (v & 3) !== team && !(v & 4)) { this.world.set(c[0], c[1], c[2], 0); changes.push([key(...c), 0, v]); } }
     if (!changes.length) return;
-    this.stats[team].erased += changes.length;
+    this.stats[team].erased += changes.length; this.checkUnder(changes, team);
     this.applyFx('erase', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team, changes);
     if (this.net) this.net.send({ t: 'b', c: changes, fx: 'erase', at: [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team });
   }
@@ -402,11 +418,11 @@ export class Game {
       if (Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y, z + 0.5 - at.z) > r) continue;
       this.world.set(x, y, z, 0); changes.push([key(x, y, z), 0, v]);
     }
-    this.stats[team].erased += changes.length;
+    this.stats[team].erased += changes.length; this.checkUnder(changes, team);
     const foeT = 3 - team, foe = this.players[foeT];
     const c = foe.pos.clone(); c.y += 0.9;
     const dv = c.sub(at), dist = dv.length();
-    if (dist < 4.8) { const k = 6 + 11 * (1 - dist / 4.8); const hl = Math.hypot(dv.x, dv.z) || 1; this.applyPush(foeT, dv.x / hl * k, 4 + k * 0.4, dv.z / hl * k); this.stats[team].hits++; }
+    if (dist < 4.8) { const k = 6 + 11 * (1 - dist / 4.8); const hl = Math.hypot(dv.x, dv.z) || 1; this.applyPush(foeT, dv.x / hl * k, 4 + k * 0.4, dv.z / hl * k, 'bombe'); this.stats[team].hits++; }
     this.applyFx('boom', at.toArray(), team, changes);
     if (this.net) this.net.send({ t: 'b', c: changes, fx: 'boom', at: at.toArray(), team });
   }
@@ -417,7 +433,7 @@ export class Game {
       const v = c.sub(o), dist = v.length(); v.normalize();
       if (dist < 9 && v.dot(d) > Math.cos(0.5) && !this.world.raycast(o, v, dist)) {
         const hl = Math.hypot(v.x, v.z) || 1, k = 17 * (1 - dist / 14);
-        this.applyPush(foeT, v.x / hl * k, 6.5, v.z / hl * k);
+        this.applyPush(foeT, v.x / hl * k, 6.5, v.z / hl * k, 'souffle');
         this.fx('hit', foe.pos.clone().setY(foe.pos.y + 1).toArray(), team); this.stats[team].hits++;
       }
     } else if (W.id === 'rail') {
@@ -430,16 +446,55 @@ export class Game {
         pos.addScaledVector(d, bh.dist + 0.01); rem -= bh.dist + 0.01;
       }
       if (changes.length) {
-        this.stats[team].erased += changes.length;
+        this.stats[team].erased += changes.length; this.checkUnder(changes, team);
         const [x, y, z] = unkey(changes[0][0]);
         this.applyFx('erase', [x + 0.5, y + 0.5, z + 0.5], team, changes);
         if (this.net) this.net.send({ t: 'b', c: changes, fx: 'erase', at: [x + 0.5, y + 0.5, z + 0.5], team });
       }
     }
   }
+  clearOrbs() { for (const o of this.orbs.values()) this.scene.remove(o.mesh); this.orbs.clear(); }
+  spawnOrb(id, pos) {
+    const g = new THREE.Group(); g.position.fromArray(pos);
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshStandardMaterial({ color: 0xfff2b0, emissive: 0xffc94a, emissiveIntensity: 2.4, flatShading: true }));
+    const cage = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), new THREE.MeshBasicMaterial({ color: 0xffd76a, wireframe: true, transparent: true, opacity: 0.7 }));
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: 0xffc94a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); gl.scale.setScalar(2.4);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 30, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false })); beam.position.y = 15;
+    g.add(core, cage, gl, beam); g.userData = { core, cage };
+    this.scene.add(g); this.orbs.set(id, { id, pos: new THREE.Vector3().fromArray(pos), mesh: g });
+    this.sound3d('orbSpawn', g.position);
+  }
+  takeOrb(id, team) {
+    const o = this.orbs.get(id); if (!o) return;
+    this.scene.remove(o.mesh); this.orbs.delete(id);
+    this.flash(o.pos, 0xffd76a, 4);
+    const p = this.players[team];
+    if (team === this.me || (this.bot && team === this.bot.team)) { p.ammo = RULES.ammoMax; p.boostT = 8; }
+    if (team === this.me) { sfx.orb(); this.toast('⚡ SURCHARGE — énergie ×3 pendant 8 s'); }
+    else { this.sound3d('orb', o.pos); if (this.foe === team) this.toast(`⚡ ${this.names[team]} a pris la surcharge`); }
+  }
+  updateOrbs(dt) {
+    const t = performance.now() / 1000;
+    for (const o of this.orbs.values()) { o.mesh.userData.core.rotation.y += dt * 2; o.mesh.userData.cage.rotation.y -= dt; o.mesh.userData.cage.rotation.x += dt * 0.7; o.mesh.position.y = o.pos.y + Math.sin(t * 2 + o.id) * 0.15; }
+    if (!this.auth || this.state.phase !== 'play') return;
+    this.orbT -= dt;
+    if (this.orbT <= 0 && this.orbs.size < 2) {
+      this.orbT = 14;
+      const a = Math.random() * Math.PI * 2, r = Math.random() * Math.max(1, Math.min(8, this.state.R - 3));
+      const pos = [Math.cos(a) * r, 1 + Math.random() * 4, Math.sin(a) * r];
+      const id = ++this.orbId; this.spawnOrb(id, pos);
+      if (this.net) this.net.send({ t: 'orb', id, pos });
+    }
+    for (const o of [...this.orbs.values()]) for (const t2 of [1, 2]) {
+      const p = this.players[t2];
+      if (Math.hypot(p.pos.x - o.pos.x, p.pos.y + 0.9 - o.pos.y, p.pos.z - o.pos.z) < 1.4) { this.takeOrb(o.id, t2); if (this.net) this.net.send({ t: 'orbT', id: o.id, team: t2 }); break; }
+    }
+  }
+  toast(txt) { const el = $('toast'); el.textContent = txt; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
   shielded() { return this.state.phase !== 'play' || this.state.t < RULES.shield; }
-  applyPush(team, x, y, z) {
+  applyPush(team, x, y, z, kind = 'tir') {
     if (this.shielded()) { const p = this.players[team].pos; this.fx('immune', [p.x, p.y + 1, p.z], 3 - team); return; }
+    this.markHit(team, kind);
     if (team === this.me || (this.bot && team === this.bot.team)) { this.players[team].push(x, y, z); if (team === this.me) { this.shake = 0.35; sfx.hit(); } }
     else if (this.net) this.net.send({ t: 'push', v: [x, y, z] });
   }
@@ -493,13 +548,15 @@ export class Game {
         case 'b': if (!this.auth) { for (const [k, v] of m.c) this.world.setKey(k, v); this.applyFx(m.fx, m.at, m.team, m.c); } break;
         case 'grid': if (!this.auth) this.world.load(m.list); break;
         case 'erode': if (!this.auth) for (const [k, v] of m.c) { this.world.setKey(k, 0); const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, 3); } break;
-        case 'spawn': if (!this.auth) { $('stats').classList.add('hide'); const p = this.players[this.me]; p.spawn(START_CELLS[this.me], START_YAW[this.me]); p.ammo = RULES.ammoMax; this.fellSent = false; this.projs.forEach(q => this.scene.remove(q.mesh)); this.projs = []; this.hideMsg(); } break;
+        case 'spawn': if (!this.auth) { $('stats').classList.add('hide'); this.clearOrbs(); const p = this.players[this.me]; p.spawn(START_CELLS[this.me], START_YAW[this.me]); p.ammo = RULES.ammoMax; this.fellSent = false; this.projs.forEach(q => this.scene.remove(q.mesh)); this.projs = []; this.hideMsg(); } break;
         case 'st': if (!this.auth) { if (m.stats) this.stats = m.stats; const prev = this.state.phase, prevScore = this.state.score[1] + this.state.score[2]; this.state = m.s; if ((m.s.phase === 'end' || m.s.phase === 'over') && (prev !== m.s.phase || prevScore !== m.s.score[1] + m.s.score[2])) this.onRoundEnd(m.s.winner, m.s.phase === 'over'); } break;
         case 'push': this.players[this.me].push(...m.v); this.shake = 0.35; sfx.hit(); break;
         case 'fx': if (!this.auth) this.applyFx(m.kind, m.at, m.team); break;
         case 'fell': if (this.auth && this.state.phase === 'play') this.endRound(this.me); break;
         case 'hello': if (this.auth) { this.names[2] = m.name || 'Joueur 2'; this.net.send({ t: 'names', n: this.names }); this.newRound(true); } break;
         case 'names': this.names = m.n; break;
+        case 'orb': if (!this.auth) this.spawnOrb(m.id, m.pos); break;
+        case 'orbT': if (!this.auth) this.takeOrb(m.id, m.team); break;
       }
     });
   }
@@ -514,7 +571,8 @@ export class Game {
     me.input.f = canMove ? input.f : 0; me.input.r = canMove ? input.r : 0; me.input.jump = canMove && input.jump;
     this.poseDist = input.poseDist;
     const wasGround = me.onGround, vy = me.vel.y;
-    for (const t of [1, 2]) { const p = this.players[t]; p.cd -= dt; p.ammo = Math.min(RULES.ammoMax, p.ammo + RULES.regen * dt); }
+    this.clock += dt;
+    for (const t of [1, 2]) { const p = this.players[t]; p.cd -= dt; if (p.boostT > 0) p.boostT -= dt; p.ammo = Math.min(RULES.ammoMax, p.ammo + RULES.regen * (p.boostT > 0 ? 3 : 1) * dt); }
     if (st.phase !== 'count') me.step(dt, this.world);
     if (me.jumped) { me.jumped = false; sfx.jump(); }
     if (!wasGround && me.onGround && vy < -6) sfx.land();
@@ -558,6 +616,11 @@ export class Game {
     // envoi de ma position
     if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
     this.updateProjs(dt);
+    this.updateOrbs(dt);
+    // bruits de pas
+    const hs = Math.hypot(me.vel.x, me.vel.z);
+    if (me.onGround && hs > 2) { this.stepAcc += hs * dt; if (this.stepAcc > 2.2) { this.stepAcc = 0; sfx.step(); } }
+    if (this.foeSpeed > 2 && Math.abs(this.players[this.foe].pos.y - (this.foeAirY ?? 0)) < 0.02) { this.foeStepAcc += this.foeSpeed * dt; if (this.foeStepAcc > 2.2) { this.foeStepAcc = 0; this.sound3d('step', this.players[this.foe].pos); } }
     this.world.update(dt);
     this.updateVisuals(dt, input);
     this.updateHud(dt);
@@ -593,6 +656,21 @@ export class Game {
     this.gun.position.set(0.15 + Math.sin(this.bob) * bobA, -0.155 + Math.abs(Math.cos(this.bob)) * bobA * 0.8 + this.recoil * 0.01 - sw * 0.25, -0.34 + this.recoil * 0.05);
     this.gun.rotation.set(this.recoil * 0.1 - sw * 0.5, 0.04 + Math.sin(this.bob * 0.5) * bobA, 0);
     const cell = this.viewGuns[this.shownWeapon].cell; if (cell) { cell.rotation.z += dt * 2; cell.material.emissiveIntensity = 0.6 + (me.ammo / RULES.ammoMax) * 2.2; }
+    // balancement de l'arme avec la souris
+    this.swayX = (this.swayX || 0) * Math.exp(-dt * 10) + (input.mdx || 0) * 0.0006;
+    this.swayY = (this.swayY || 0) * Math.exp(-dt * 10) + (input.mdy || 0) * 0.0006;
+    this.swayX = Math.max(-0.08, Math.min(0.08, this.swayX)); this.swayY = Math.max(-0.08, Math.min(0.08, this.swayY));
+    this.gun.position.x -= this.swayX; this.gun.position.y += this.swayY; this.gun.rotation.y += this.swayX * 1.5; this.gun.rotation.x += this.swayY;
+    // visée (touche C) : lunette pour le Rail, zoom léger sinon
+    const zt = input.zoom && st_play(this.state) ? 1 : 0;
+    this.zoom += (zt - this.zoom) * Math.min(1, dt * 14);
+    const scoped = this.shownWeapon === 3 && this.zoom > 0.85;
+    const baseF = this.opts.fov || 80, zf = this.shownWeapon === 3 ? 28 : baseF * 0.75;
+    const fov = baseF + (zf - baseF) * this.zoom;
+    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    this.gun.visible = !scoped;
+    this.gun.position.x -= this.zoom * 0.15; this.gun.position.y += this.zoom * 0.04;
+    $('scope').classList.toggle('on', scoped);
     const ammoF = me.ammo / RULES.ammoMax;
     this.gun.userData.core.material.emissiveIntensity = 0.4 + ammoF * 1.6;
     this.gun.userData.cube.rotation.y += dt * 3; this.gun.userData.cube.rotation.x += dt * 2;
@@ -683,6 +761,7 @@ export class Game {
     const segs = $('ammo').children, a = me.ammo;
     for (let i = 0; i < segs.length; i++) segs[i].className = a >= i + 1 ? 'on' : a > i ? 'part' : '';
     $('ammoN').textContent = Math.floor(a);
+    $('ammo').classList.toggle('boost', me.boostT > 0);
     const ws = $('weapons').children;
     for (let i = 0; i < ws.length; i++) { ws[i].classList.toggle('on', i === this.weapon); ws[i].classList.toggle('poor', WEAPONS[i].cost > a); }
     if (this.weapon !== this.lastWeapon) { this.lastWeapon = this.weapon; $('wname').textContent = WEAPONS[this.weapon].name + ' — ' + WEAPONS[this.weapon].desc; $('wname').classList.remove('fade'); void $('wname').offsetWidth; $('wname').classList.add('fade'); }
