@@ -1,0 +1,17 @@
+{
+  "name": "SOL ZÉRO",
+  "short_name": "Sol Zéro",
+  "description": "FPS en ligne à 2 sans sol : tes balles construisent, celles de l'adversaire effacent.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0f1e",
+  "theme_color": "#0b0f1e",
+  "lang": "fr",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

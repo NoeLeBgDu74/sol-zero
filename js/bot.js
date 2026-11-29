@@ -53,6 +53,19 @@ export class Bot {
     const toFoe = foeEye.clone().sub(myEye); const fdist = toFoe.length(); toFoe.normalize();
     const los = !g.world.raycast(myEye, toFoe, fdist);
     this.think -= dt;
+    // 1b) je viens d'être touché : me protéger derrière un mur
+    this.wallCd = (this.wallCd || 0) - dt;
+    const lh = g.lastHit[this.team];
+    if (!this.walling && this.level >= 1 && lh && g.clock - lh.t < 0.4 && me.onGround && me.ammo >= RULES.wallCost + 1 && this.wallCd <= 0 && Math.random() < (this.level === 2 ? 0.9 : 0.45)) this.walling = 0.7;
+    if (this.walling > 0) {
+      this.walling -= dt;
+      const hx = toFoe.x, hz = toFoe.z, hl = Math.hypot(hx, hz) || 1;
+      const wp = new THREE.Vector3(me.pos.x + hx / hl * 2.6, me.pos.y + 0.5, me.pos.z + hz / hl * 2.6);
+      const r = this.aimAt(wp, dt * 2);
+      if (r.err < 0.12 && g.fire(this.team, true, r.dist)) { this.walling = 0; this.wallCd = 5; }
+      if (this.walling <= 0) this.walling = 0;
+      return;
+    }
     // 2) attaque
     if (fdist < RULES.range - 1 && los && foe.alive && !g.shielded()) {
       if (this.think <= 0) { this.think = [0.9, 0.55, 0.3][this.level] + Math.random() * 0.3; this.err.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar([2.2, 1.2, 0.5][this.level]); this.choice = this.pickAttack(fdist); }
@@ -73,6 +86,20 @@ export class Bot {
       // reste au bord sans tomber, avance un peu si loin
       if (hd > 12) this.walkToward(fp, dt);
       return;
+    }
+    // 2b) un bloc ennemi me bouche la vue ou le chemin : l'effacer
+    if (!g.shielded() && me.ammo >= 1) {
+      let blk = null;
+      if (fdist < RULES.range - 1 && !los) { const bh = g.world.raycast(myEye, toFoe, fdist); if (bh && (bh.v & 3) !== this.team && !(bh.v & 4)) blk = bh.cell; }
+      if (!blk) {
+        const sx = Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) : 0, sz = sx ? 0 : Math.sign(dz);
+        for (const h of [1, 2]) { const v = g.world.get(fc[0] + sx, fc[1] + h, fc[2] + sz); if (v && (v & 3) !== this.team && !(v & 4)) { blk = [fc[0] + sx, fc[1] + h, fc[2] + sz]; break; } }
+      }
+      if (blk) {
+        const r = this.aimAt(new THREE.Vector3(blk[0] + 0.5, blk[1] + 0.5, blk[2] + 0.5), dt);
+        if (r.err < 0.08) { const pl = g.plan(this.team, me.eyePos(new THREE.Vector3()), me.lookDir(new THREE.Vector3()), 12); if (pl.kind === 'erase') g.fire(this.team, false, 12); }
+        return;
+      }
     }
     // 3) construire un pont vers l'adversaire (avec détour si coincé)
     if (me.ammo < 2) return;
