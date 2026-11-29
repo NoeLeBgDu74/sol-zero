@@ -128,7 +128,7 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
 <canvas id="c"></canvas>
 
 <div id="hud" class="hide">
-  <div id="score"><div class="pl t1"><span id="n1">J1</span><span class="num" id="s1">0</span></div><span class="small">PREMIER À 5</span><div class="pl t2"><span class="num" id="s2">0</span><span id="n2">J2</span></div></div>
+  <div id="score"><div class="pl t1"><span id="n1">J1</span><span class="num" id="s1">0</span></div><span class="small" id="firstTo">PREMIER À 5</span><div class="pl t2"><span class="num" id="s2">0</span><span id="n2">J2</span></div></div>
   <div id="timer">Manche 1</div>
   <canvas id="minimap" width="180" height="180"></canvas>
   <div id="vignette"></div>
@@ -165,6 +165,9 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
           <button class="btn p1" id="bHost">Créer une partie en ligne</button>
           <div class="row" style="margin-top:10px"><input id="code" type="text" maxlength="4" placeholder="CODE" style="text-transform:uppercase;text-align:center;font-family:'Chakra Petch';letter-spacing:.2em"><button class="btn p2" id="bJoin" style="margin-top:0">Rejoindre</button></div>
           <div class="row"><select id="diff" style="margin-top:10px"><option value="0">IA facile</option><option value="1" selected>IA normale</option><option value="2">IA difficile</option></select><button class="btn" id="bSolo">Entraînement</button></div>
+          <div class="row" style="margin-top:4px"><div><label>Manches</label><select id="rWin"><option value="3">Premier à 3</option><option value="5" selected>Premier à 5</option><option value="7">Premier à 7</option></select></div>
+          <div><label>Érosion</label><select id="rEro"><option value="35">Rapide (35 s)</option><option value="60" selected>Normale (60 s)</option><option value="100">Lente (100 s)</option></select></div></div>
+          <div class="small" style="margin-top:4px">Les règles de l’hôte s’appliquent en ligne.</div>
           <div class="err" id="err"></div>
         </div>
         <div class="box" style="margin-top:14px">

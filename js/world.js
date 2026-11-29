@@ -70,6 +70,7 @@ export class World {
   constructor(scene) {
     this.scene = scene;
     this.cells = new Map(); // key -> team (1|2) + 4 si bloc de départ
+    this.born = new Map(); // key -> instant d'apparition (animation)
     this.dirty = true;
     const geo = new THREE.BoxGeometry(1, 1, 1);
     this.meshes = {};
@@ -94,26 +95,32 @@ export class World {
     const m = this.meshes[team]; if (!m || m.userData.skin === skin) return;
     m.userData.skin = skin; m.material.map?.dispose(); m.material.map = blockTex(TEAM_COL[team], 0, skin); m.material.needsUpdate = true;
   }
-  clear() { this.cells.clear(); this.dirty = true; }
+  clear() { this.cells.clear(); this.born.clear(); this.dirty = true; }
   get(x, y, z) { return this.cells.get(key(x, y, z)) || 0; }
   solid(x, y, z) { return this.cells.has(key(x, y, z)); }
-  set(x, y, z, v) { const k = key(x, y, z); if (v) this.cells.set(k, v); else this.cells.delete(k); this.dirty = true; }
-  setKey(k, v) { if (v) this.cells.set(k, v); else this.cells.delete(k); this.dirty = true; }
+  set(x, y, z, v) { this.setKey(key(x, y, z), v); }
+  setKey(k, v) { if (v) { if (!this.cells.has(k) && this.animate) this.born.set(k, performance.now()); this.cells.set(k, v); } else { this.cells.delete(k); this.born.delete(k); } this.dirty = true; }
   reset() {
     this.clear();
     for (const t of [1, 2]) { const [x, y, z] = START_CELLS[t]; this.set(x, y, z, t + 4); }
     this.erosionR = 99;
   }
   snapshot() { return [...this.cells.entries()]; }
-  load(list) { this.cells = new Map(list); this.dirty = true; }
+  load(list) { this.cells = new Map(list); this.born.clear(); this.dirty = true; }
   rebuild() {
-    if (!this.dirty) return; this.dirty = false;
+    if (!this.dirty && !this.born.size) return; this.dirty = false;
+    const now = performance.now();
     const counts = {}; for (const v in this.meshes) counts[v] = 0;
     const m4 = new THREE.Matrix4();
     for (const [k, v] of this.cells) {
       const [x, y, z] = unkey(k);
       const mesh = this.meshes[v]; if (!mesh || counts[v] >= mesh.instanceMatrix.count) continue;
-      m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      const b = this.born.get(k);
+      if (b !== undefined) {
+        const t = (now - b) / 160;
+        if (t >= 1) { this.born.delete(k); m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5); }
+        else { const e = 1 - Math.pow(1 - t, 3), sc = 0.2 + 0.8 * e + Math.sin(t * Math.PI) * 0.12; m4.makeScale(sc, sc, sc).setPosition(x + 0.5, y + 0.5, z + 0.5); }
+      } else m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
       mesh.setMatrixAt(counts[v]++, m4);
     }
     for (const v in counts) { const mesh = this.meshes[v]; mesh.count = counts[v]; mesh.instanceMatrix.needsUpdate = true; }

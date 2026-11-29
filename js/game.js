@@ -40,6 +40,7 @@ export class Game {
     this.camera.rotation.order = 'YXZ';
     this.buildEnv();
     this.world = new World(this.scene);
+    this.world.animate = mode !== 'menu';
     this.players = { 1: new Player(1), 2: new Player(2) };
     for (const t of [1, 2]) { this.players[t].ammo = RULES.ammoMax; this.players[t].cd = 0; }
     this.avatar = buildAvatar(this.foe); this.scene.add(this.avatar);
@@ -87,7 +88,7 @@ export class Game {
     this.ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 80, 96, 1, true), rm); this.ring.visible = false; this.scene.add(this.ring);
     this.projs = []; this.flashes = [];
     this.poseDist = 5;
-    this.state = { phase: 'count', t: 0, round: 0, score: { 1: 0, 2: 0 }, R: 99, winner: 0, lastWin: 0 };
+    this.state = { phase: 'count', t: 0, round: 0, score: { 1: 0, 2: 0 }, R: 99, winner: 0, lastWin: 0, win: opts.winScore || RULES.winScore, eroS: opts.erosionStart || RULES.erosionStart };
     this.mm = $('minimap').getContext('2d');
     this.hitMarkT = 0; this.shake = 0; this.fellSent = false; this.netT = 0; this.erodeT = 0;
     this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } };
@@ -228,7 +229,7 @@ export class Game {
     const st = this.state; if (st.phase !== 'play' && st.phase !== 'count') return;
     st.cause = this.causeText(winner);
     st.score[winner]++; st.winner = winner; st.t = 0;
-    st.phase = st.score[winner] >= RULES.winScore ? 'over' : 'end';
+    st.phase = st.score[winner] >= (st.win || RULES.winScore) ? 'over' : 'end';
     this.sendState();
     this.onRoundEnd(winner, st.phase === 'over');
   }
@@ -664,7 +665,7 @@ export class Game {
       if (st.phase === 'count' && st.t >= RULES.countdown) { st.phase = 'play'; st.t = 0; this.sendState(); }
       else if (st.phase === 'end' && st.t >= 2.8) this.newRound(false);
       if (st.phase === 'play') {
-        st.R = st.t < RULES.erosionStart ? 99 : Math.max(RULES.erosionR1, RULES.erosionR0 - (st.t - RULES.erosionStart) * (RULES.erosionR0 - RULES.erosionR1) / RULES.erosionDur);
+        const es = st.eroS || RULES.erosionStart; st.R = st.t < es ? 99 : Math.max(RULES.erosionR1, RULES.erosionR0 - (st.t - es) * (RULES.erosionR0 - RULES.erosionR1) / RULES.erosionDur);
         this.erodeT -= dt;
         if (st.R < 90 && this.erodeT <= 0) {
           this.erodeT = 0.25;
@@ -830,7 +831,8 @@ export class Game {
     $('s1').textContent = st.score[1]; $('s2').textContent = st.score[2];
     $('n1').textContent = this.names[1]; $('n2').textContent = this.names[2];
     const tt = st.phase === 'play' ? st.t : 0;
-    const left = RULES.erosionStart - tt;
+    const left = (st.eroS || RULES.erosionStart) - tt;
+    $('firstTo').textContent = `PREMIER À ${st.win || RULES.winScore}`;
     $('timer').textContent = st.phase !== 'play' ? `Manche ${st.round}` : tt < RULES.shield ? `🛡 Boucliers actifs encore ${Math.ceil(RULES.shield - tt)} s · construis !` : left > 0 ? `Érosion dans ${Math.ceil(left)} s` : `⚠ Le vide ronge l’arène · ${st.R.toFixed(0)} m`;
     $('timer').classList.toggle('warn', st.phase === 'play' && left <= 10);
     // munitions
