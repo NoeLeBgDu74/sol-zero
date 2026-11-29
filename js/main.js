@@ -228,6 +228,7 @@ if (isTouch) {
   btn('tZoom', () => touch.zoom = !touch.zoom);
   btn('tWeap', () => input.weapon = (input.weapon + 1) % WEAPONS.length);
   btn('tBlock', () => { input.btype = (input.btype + 1) % 5; input.weapon = 0; });
+  btn('tSneak', () => { touch.sneak = !touch.sneak; $('tSneak').classList.toggle('on', touch.sneak); });
   btn('tPause', () => { $('clickTo').classList.remove('hide'); });
   tz.addEventListener('touchstart', e => {
     for (const t of e.changedTouches) {
@@ -292,7 +293,7 @@ function frame(now) {
     input.fire = locked && mouseL; input.wall = locked && wallClick; wallClick = false;
     input.zoom = locked && keys.has('KeyC');
     if (isTouch) {
-      if (touch.stick) { input.f = touch.f; input.r = touch.r; } input.jump ||= touch.jump; input.fire ||= touch.fire; input.wall ||= touch.wall; touch.wall = false; input.zoom ||= touch.zoom;
+      if (touch.stick) { input.f = touch.f; input.r = touch.r; } input.jump ||= touch.jump; input.fire ||= touch.fire; input.wall ||= touch.wall; touch.wall = false; input.zoom ||= touch.zoom; input.sneak ||= touch.sneak;
       $('touch').classList.toggle('hide', !$('clickTo').classList.contains('hide'));
     }
     const gp = readPad(dt);
