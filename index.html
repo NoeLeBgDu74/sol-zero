@@ -113,6 +113,12 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 #tWall { right:136px; bottom:96px; } #tJump { right:46px; bottom:24px; } #tZoom { right:136px; bottom:20px; } #tWeap { right:130px; bottom:172px; } #tBlock { right:40px; bottom:222px; } #tPause { left:14px; top:14px; }
 body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8); } body.touch #minimap { width:120px; height:120px; } body.touch #net { display:none; }
 @media (max-width:600px) { #score { transform:translateX(-50%) scale(.75); transform-origin:top center; top:8px; } #minimap { width:90px !important; height:90px !important; top:auto; bottom:300px; right:10px; } #timer { top:52px; font-size:11px; } body.touch #bottom { top:80px; transform:translateX(-50%) scale(.7); } }
+.prof { display:flex; align-items:center; gap:14px; } .lvl { width:58px; height:58px; border-radius:14px; background:linear-gradient(135deg,#1aa9d6,#2fd6ff); color:#041018; display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:'Chakra Petch'; }
+.lvl span { font-size:10px; font-weight:700; } .lvl b { font-size:26px; line-height:1; }
+.xpbar { height:10px; border-radius:6px; background:rgba(255,255,255,.08); overflow:hidden; margin-bottom:4px; } .xpbar i { display:block; height:100%; background:linear-gradient(90deg,#2fd6ff,#7dff9a); }
+.pstats { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; margin-top:12px; font-size:13px; color:var(--mute); } .pstats b { color:var(--ink); font-family:'Chakra Petch'; }
+.skins { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; } .skin { display:flex; align-items:center; gap:6px; padding:5px; border-radius:10px; border:1px solid var(--line); background:rgba(255,255,255,.03); color:var(--ink); font:600 11px Inter; cursor:pointer; }
+.skin canvas { width:28px; height:28px; border-radius:5px; } .skin.on { border-color:var(--c1); box-shadow:0 0 0 1px var(--c1); } .skin.locked { opacity:.45; cursor:not-allowed; }
 #net { position:absolute; left:14px; bottom:14px; font:600 12px 'Chakra Petch'; color:var(--mute); }
 #clickTo { position:fixed; inset:0; z-index:15; display:flex; align-items:center; justify-content:center; background:rgba(5,7,16,.55); cursor:pointer; }
 #clickTo .card { width:min(520px,100%); text-align:center; }
@@ -160,6 +166,12 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
           <div class="row" style="margin-top:10px"><input id="code" type="text" maxlength="4" placeholder="CODE" style="text-transform:uppercase;text-align:center;font-family:'Chakra Petch';letter-spacing:.2em"><button class="btn p2" id="bJoin" style="margin-top:0">Rejoindre</button></div>
           <div class="row"><select id="diff" style="margin-top:10px"><option value="0">IA facile</option><option value="1" selected>IA normale</option><option value="2">IA difficile</option></select><button class="btn" id="bSolo">Entraînement</button></div>
           <div class="err" id="err"></div>
+        </div>
+        <div class="box" style="margin-top:14px">
+          <h2>Profil</h2>
+          <div class="prof"><div class="lvl"><span>NIV.</span><b id="pLvl">1</b></div><div style="flex:1"><div class="xpbar"><i id="pXp"></i></div><div class="small" id="pXpT"></div></div></div>
+          <div class="pstats" id="pStats"></div>
+          <label>Motif de tes blocs</label><div class="skins" id="pSkins"></div>
         </div>
         <div class="box" style="margin-top:14px">
           <h2>Réglages</h2>

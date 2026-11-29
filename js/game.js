@@ -67,6 +67,8 @@ export class Game {
     this.tag.scale.set(1.6, 0.4, 1); this.tag.position.y = 2.3; this.tag.renderOrder = 13; this.tag.userData.isGhost = true; this.avatar.add(this.tag);
     this.drawTag();
     this.tutoT = opts.tuto ? 0 : -1; this.tutoStep = 0;
+    this.skins = { 1: 0, 2: 0 }; this.skins[this.me] = opts.skin || 0; if (mode === 'solo') this.skins[2] = Math.floor(Math.random() * 3);
+    this.world.setSkin(1, this.skins[1]); this.world.setSkin(2, this.skins[2]);
     this.recoil = 0; this.bob = 0;
     // aperçu
     const gm = new THREE.MeshBasicMaterial({ color: TEAM_COL[this.me], transparent: true, opacity: 0.22, depthWrite: false });
@@ -231,6 +233,7 @@ export class Game {
     this.onRoundEnd(winner, st.phase === 'over');
   }
   onRoundEnd(winner, over) {
+    if (over && this.opts.onMatchEnd && !this.reported) { this.reported = true; this.opts.onMatchEnd({ won: winner === this.me, stats: this.stats[this.me], score: { ...this.state.score } }); }
     if (winner === this.me) sfx.win(); else sfx.lose();
     const box = $('stats');
     if (over) {
@@ -241,8 +244,9 @@ export class Game {
     this.showMsg(over ? (winner === this.me ? 'VICTOIRE' : 'DÉFAITE') : (winner === this.me ? 'MANCHE GAGNÉE' : 'MANCHE PERDUE'),
       over ? `${this.state.score[1]} – ${this.state.score[2]}` + (this.auth ? ' · Entrée pour rejouer' : ' · en attente de l’hôte') : (this.state.cause || `${this.names[3 - winner]} est tombé dans le vide`), winner === this.me ? 'good' : 'bad');
   }
+  // ---------- revanche ----------
   restart() { if (this.state.phase === 'over' && !this.auth && this.net) { this.net.send({ t: 'rematch' }); this.toast('🔁 Demande de revanche envoyée'); return; }
-    if (!this.auth || this.state.phase !== 'over') return; $('stats').classList.add('hide'); this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.newRound(true); this.hideMsg(); }
+    if (!this.auth || this.state.phase !== 'over') return; $('stats').classList.add('hide'); this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } }; this.reported = false; this.newRound(true); this.hideMsg(); }
   sendState() { if (this.net && this.auth) this.net.send({ t: 'st', s: this.state, stats: this.stats }); }
 
   // ---------- tirs ----------
@@ -617,8 +621,8 @@ export class Game {
         case 'rematch': if (this.auth) this.toast(`🔁 ${this.names[this.foe]} veut une revanche · Entrée pour relancer`); break;
         case 'fx': if (!this.auth) this.applyFx(m.kind, m.at, m.team); break;
         case 'fell': if (this.auth && this.state.phase === 'play') this.endRound(this.me); break;
-        case 'hello': if (this.auth) { this.names[2] = m.name || 'Joueur 2'; this.net.send({ t: 'names', n: this.names }); this.newRound(true); } break;
-        case 'names': this.names = m.n; break;
+        case 'hello': if (this.auth) { this.names[2] = m.name || 'Joueur 2'; this.skins[2] = m.skin | 0; this.world.setSkin(2, this.skins[2]); this.net.send({ t: 'names', n: this.names, sk: this.skins }); this.newRound(true); } break;
+        case 'names': this.names = m.n; if (m.sk) { this.skins = m.sk; this.world.setSkin(1, m.sk[1]); this.world.setSkin(2, m.sk[2]); } break;
         case 'orb': if (!this.auth) this.spawnOrb(m.id, m.pos); break;
         case 'orbT': if (!this.auth) this.takeOrb(m.id, m.team); break;
       }

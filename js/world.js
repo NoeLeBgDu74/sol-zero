@@ -31,7 +31,19 @@ function specialTex(col, kind) {
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
-function blockTex(col, starter) {
+export const SKINS = [
+  { id: 0, name: 'Standard', lvl: 1 }, { id: 1, name: 'Rayures', lvl: 2 }, { id: 2, name: 'Hexagones', lvl: 3 },
+  { id: 3, name: 'Carbone', lvl: 5 }, { id: 4, name: 'Circuit', lvl: 7 }, { id: 5, name: 'Or', lvl: 10 },
+];
+function skinPattern(g, base, skin) {
+  const hex = '#' + base.getHexString();
+  if (skin === 1) { g.save(); g.globalAlpha = 0.28; g.fillStyle = hex; for (let i = -128; i < 256; i += 24) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 12, 0); g.lineTo(i + 140, 128); g.lineTo(i + 128, 128); g.fill(); } g.restore(); }
+  else if (skin === 2) { g.save(); g.strokeStyle = hex; g.globalAlpha = 0.45; g.lineWidth = 2; const r = 11; for (let y = 0; y < 140; y += r * 1.5) for (let x = 0; x < 140; x += r * 1.732) { const ox = (Math.round(y / (r * 1.5)) % 2) * r * 0.866; g.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k + Math.PI / 6; g.lineTo(x + ox + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.stroke(); } g.restore(); }
+  else if (skin === 3) { g.save(); for (let y = 0; y < 128; y += 8) for (let x = 0; x < 128; x += 8) { g.fillStyle = ((x + y) / 8) % 2 ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.07)'; g.fillRect(x, y, 8, 4); g.fillRect(x + 4, y + 4, 4, 4); } g.restore(); }
+  else if (skin === 4) { g.save(); g.strokeStyle = hex; g.globalAlpha = 0.6; g.lineWidth = 2; for (let i = 0; i < 9; i++) { let x = 14 + Math.random() * 100, y = 14 + Math.random() * 100; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 3; k++) { if (Math.random() < 0.5) x += (Math.random() - 0.5) * 60; else y += (Math.random() - 0.5) * 60; x = Math.max(14, Math.min(114, x)); y = Math.max(14, Math.min(114, y)); g.lineTo(x, y); } g.stroke(); g.fillStyle = hex; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } g.restore(); }
+  else if (skin === 5) { const gr = g.createLinearGradient(0, 0, 128, 128); gr.addColorStop(0, 'rgba(255,215,110,.55)'); gr.addColorStop(0.5, 'rgba(255,245,200,.2)'); gr.addColorStop(1, 'rgba(200,140,40,.55)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
+}
+function blockTex(col, starter, skin = 0) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   const base = new THREE.Color(col);
@@ -41,7 +53,8 @@ function blockTex(col, starter) {
   const grd = g.createLinearGradient(0, 0, 128, 128);
   grd.addColorStop(0, 'rgba(255,255,255,.18)'); grd.addColorStop(1, 'rgba(0,0,0,.18)');
   g.fillStyle = grd; g.fillRect(8, 8, 112, 112);
-  g.strokeStyle = starter ? '#ffe27a' : '#' + base.getHexString(); g.lineWidth = starter ? 12 : 7; g.strokeRect(5, 5, 118, 118);
+  if (skin) skinPattern(g, base, skin);
+  g.strokeStyle = starter ? '#ffe27a' : skin === 5 ? '#ffd76a' : '#' + base.getHexString(); g.lineWidth = starter ? 12 : 7; g.strokeRect(5, 5, 118, 118);
   g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.strokeRect(14, 14, 100, 100);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
@@ -76,6 +89,10 @@ export class World {
     this.erosionR = 99;
     this.debris = [];
     this.debrisGeo = new THREE.BoxGeometry(0.33, 0.33, 0.33);
+  }
+  setSkin(team, skin) {
+    const m = this.meshes[team]; if (!m || m.userData.skin === skin) return;
+    m.userData.skin = skin; m.material.map?.dispose(); m.material.map = blockTex(TEAM_COL[team], 0, skin); m.material.needsUpdate = true;
   }
   clear() { this.cells.clear(); this.dirty = true; }
   get(x, y, z) { return this.cells.get(key(x, y, z)) || 0; }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Game, WEAPONS } from './game.js';
 import { Net } from './net.js';
 import { initAudio, setVolume } from './audio.js';
+import { SKINS } from './world.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -31,6 +32,40 @@ function applyQuality() {
 }
 $('quality').value = settings.quality;
 $('quality').onchange = () => { settings.quality = $('quality').value; store.set('quality', settings.quality); applyQuality(); };
+// ---------- profil : niveau, XP, statistiques, motifs de blocs ----------
+const profile = Object.assign({ xp: 0, wins: 0, losses: 0, built: 0, erased: 0, hits: 0, skin: 0, streak: 0, best: 0 }, store.get('profile', {}));
+const levelOf = xp => Math.floor(Math.sqrt(xp / 120)) + 1;
+const xpFor = lvl => 120 * (lvl - 1) * (lvl - 1);
+function renderProfile() {
+  const lvl = levelOf(profile.xp), a = xpFor(lvl), b = xpFor(lvl + 1);
+  $('pLvl').textContent = lvl; $('pXp').style.width = Math.round((profile.xp - a) / (b - a) * 100) + '%';
+  $('pXpT').textContent = `${profile.xp - a} / ${b - a} XP`;
+  $('pStats').innerHTML = `<span><b>${profile.wins}</b> victoires</span><span><b>${profile.losses}</b> défaites</span><span><b>${profile.best}</b> série max</span><span><b>${profile.erased}</b> blocs effacés</span>`;
+  $('pSkins').innerHTML = SKINS.map(s => `<button class="skin ${s.id === profile.skin ? 'on' : ''} ${lvl < s.lvl ? 'locked' : ''}" data-id="${s.id}" title="${lvl < s.lvl ? 'Niveau ' + s.lvl : s.name}"><canvas width="48" height="48" data-skin="${s.id}"></canvas><span>${lvl < s.lvl ? '🔒 niv. ' + s.lvl : s.name}</span></button>`).join('');
+  $('pSkins').querySelectorAll('canvas').forEach(c => drawSkinPreview(c, +c.dataset.skin));
+  $('pSkins').querySelectorAll('.skin').forEach(b => b.onclick = () => { const s = SKINS[+b.dataset.id]; if (levelOf(profile.xp) < s.lvl) return; profile.skin = s.id; store.set('profile', profile); renderProfile(); });
+}
+function drawSkinPreview(c, id) {
+  const g = c.getContext('2d'); g.fillStyle = '#156f87'; g.fillRect(0, 0, 48, 48);
+  g.strokeStyle = '#2fd6ff'; g.lineWidth = 2;
+  if (id === 1) for (let i = -48; i < 96; i += 10) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 48, 48); g.stroke(); }
+  if (id === 2) for (let y = 4; y < 52; y += 12) for (let x = 4 + (y / 12 % 2) * 6; x < 52; x += 12) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.stroke(); }
+  if (id === 3) for (let y = 0; y < 48; y += 6) for (let x = 0; x < 48; x += 6) { g.fillStyle = (x + y) / 6 % 2 ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.1)'; g.fillRect(x, y, 6, 3); }
+  if (id === 4) { g.beginPath(); g.moveTo(6, 10); g.lineTo(24, 10); g.lineTo(24, 30); g.lineTo(42, 30); g.moveTo(10, 40); g.lineTo(30, 40); g.stroke(); }
+  if (id === 5) { const gr = g.createLinearGradient(0, 0, 48, 48); gr.addColorStop(0, '#ffd76a'); gr.addColorStop(1, '#a8741c'); g.fillStyle = gr; g.fillRect(0, 0, 48, 48); }
+  g.strokeStyle = id === 5 ? '#fff2b0' : '#2fd6ff'; g.lineWidth = 4; g.strokeRect(2, 2, 44, 44);
+}
+function onMatchEnd({ won, stats }) {
+  const before = levelOf(profile.xp);
+  const gain = (won ? 150 : 50) + Math.min(80, stats.erased * 2) + Math.min(40, Math.round(stats.built * 0.3)) + Math.min(40, stats.hits * 3);
+  profile.xp += gain; profile.built += stats.built; profile.erased += stats.erased; profile.hits += stats.hits;
+  if (won) { profile.wins++; profile.streak++; profile.best = Math.max(profile.best, profile.streak); } else { profile.losses++; profile.streak = 0; }
+  store.set('profile', profile);
+  const after = levelOf(profile.xp);
+  game?.toast(after > before ? `⭐ NIVEAU ${after} ! +${gain} XP` + (SKINS.find(s => s.lvl === after) ? ` · motif « ${SKINS.find(s => s.lvl === after).name} » débloqué` : '') : `+${gain} XP`);
+  renderProfile();
+}
+renderProfile();
 $('name').oninput = () => { settings.name = $('name').value.trim(); store.set('name', settings.name); };
 const myName = () => settings.name || 'Joueur';
 $('wlist').innerHTML = WEAPONS.map((w, i) => `<div><span class="ic">${w.icon}</span><b>${i + 1}. ${w.name}</b><span>${w.desc} · ${w.cost} énergie</span></div>`).join('');
@@ -96,7 +131,7 @@ function start(mode, opts = {}) {
   $('menu').classList.add('hide'); $('lobby').classList.add('hide');
   $('hud').classList.remove('hide');
   const tuto = !store.get('tutoDone', false); if (tuto) store.set('tutoDone', true);
-  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, ...opts });
+  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, skin: profile.skin, onMatchEnd, ...opts });
   window.__game = game;
   const me = game.me;
   document.documentElement.style.setProperty('--me', me === 1 ? 'var(--c1)' : 'var(--c2)');
@@ -139,7 +174,7 @@ $('bJoin').onclick = async () => {
   try {
     await net.joinGame(code);
     start('guest', { name1: 'Hôte', name2: myName() });
-    net.send({ t: 'hello', name: myName() });
+    net.send({ t: 'hello', name: myName(), skin: profile.skin });
     net.on('closed', () => quit('📴 La partie est terminée (l’hôte est parti).'));
   } catch (e) { net.leave(); net = null; $('err').textContent = 'Échec : ' + (e.message || e); }
 };
