@@ -7,6 +7,32 @@ export function initAudio() {
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
+let music = null;
+// Nappe d'accords lente + pulsation basse ; change d'accord toutes les 4 mesures.
+export function setMusic(on, intensity = 0) {
+  if (!ctx) return;
+  if (!music) {
+    const out = ctx.createGain(); out.gain.value = 0; out.connect(master);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(out);
+    const dl = ctx.createDelay(1); dl.delayTime.value = 0.42; const fb = ctx.createGain(); fb.gain.value = 0.35; dl.connect(fb).connect(dl); dl.connect(lp);
+    const voices = [0, 1, 2, 3].map(() => { const o = ctx.createOscillator(); o.type = 'sawtooth'; const g = ctx.createGain(); g.gain.value = 0.035; o.connect(g); g.connect(lp); g.connect(dl); o.start(); return o; });
+    const bass = ctx.createOscillator(); bass.type = 'triangle'; const bg = ctx.createGain(); bg.gain.value = 0; bass.connect(bg).connect(out); bass.start();
+    music = { out, lp, voices, bass, bg, step: 0, chord: 0, timer: null };
+    const CH = [[57, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 65], [52, 55, 59, 64]]; // Am7 Fmaj7 G7 Em
+    const f = n => 440 * Math.pow(2, (n - 69) / 12);
+    const tick = () => {
+      const t = ctx.currentTime, c = CH[music.chord];
+      if (music.step % 16 === 0) { music.voices.forEach((o, i) => o.frequency.setTargetAtTime(f(c[i]) * (i === 3 ? 0.5 : 1), t, 0.6)); music.bass.frequency.setTargetAtTime(f(c[0] - 24), t, 0.05); music.chord = (music.chord + 1) % CH.length; }
+      if (music.step % 2 === 0) { music.bg.gain.cancelScheduledValues(t); music.bg.gain.setValueAtTime(0.0001, t); music.bg.gain.exponentialRampToValueAtTime(0.09 + music.intensity * 0.08, t + 0.02); music.bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); }
+      music.step++;
+    };
+    music.intensity = 0; music.timer = setInterval(tick, 250); tick();
+  }
+  music.intensity = intensity;
+  const t = ctx.currentTime;
+  music.out.gain.setTargetAtTime(on ? 0.5 : 0, t, 0.8);
+  music.lp.frequency.setTargetAtTime(700 + intensity * 1600, t, 0.5);
+}
 let wind = null;
 export function setWind(level) {
   if (!ctx) return;

@@ -16,7 +16,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 // ---------- réglages ----------
 const store = { get(k, d) { try { const v = localStorage.getItem('solzero_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('solzero_' + k, JSON.stringify(v)); } catch (e) { } } };
-const settings = { quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
+const settings = { music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
 $('name').value = settings.name;
 for (const k of ['sens', 'fov', 'vol']) {
   const el = $(k), lab = $(k + 'V');
@@ -31,6 +31,8 @@ function applyQuality() {
   if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; for (const gm of [game, idleGame]) gm?.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
 }
 $('quality').value = settings.quality;
+$('music').checked = settings.music;
+$('music').onchange = () => { settings.music = $('music').checked; store.set('music', settings.music); if (game) game.opts.music = settings.music; };
 $('quality').onchange = () => { settings.quality = $('quality').value; store.set('quality', settings.quality); applyQuality(); };
 // ---------- profil : niveau, XP, statistiques, motifs de blocs ----------
 const profile = Object.assign({ xp: 0, wins: 0, losses: 0, built: 0, erased: 0, hits: 0, skin: 0, streak: 0, best: 0 }, store.get('profile', {}));
@@ -132,7 +134,7 @@ function start(mode, opts = {}) {
   $('hud').classList.remove('hide');
   const tuto = !store.get('tutoDone', false); if (tuto) store.set('tutoDone', true);
   const rules = { winScore: +$('rWin').value, erosionStart: +$('rEro').value };
-  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, skin: profile.skin, onMatchEnd, ...rules, ...opts });
+  game = new Game(renderer, mode, net, { fov: settings.fov, tuto, skin: profile.skin, onMatchEnd, music: settings.music, ...rules, ...opts });
   window.__game = game;
   const me = game.me;
   document.documentElement.style.setProperty('--me', me === 1 ? 'var(--c1)' : 'var(--c2)');

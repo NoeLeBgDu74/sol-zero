@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { World, TEAM_COL, START_CELLS, key, unkey, rayBox, BLOCK_TYPES, B_ARMOR, B_CRACK } from './world.js';
 import { Player, P, buildAvatar } from './player.js';
-import { sfx, setWind } from './audio.js';
+import { sfx, setWind, setMusic } from './audio.js';
 import { Bot } from './bot.js';
 import { buildGun, buildHands, buildSoldier } from './models.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -168,6 +168,25 @@ export class Game {
     this.R.toneMappingExposure = T.exp;
     this.lightningT = 3 + Math.random() * 5;
     if (this.mode !== 'menu') this.toast(`Ambiance : ${T.name}`);
+  }
+  // pluie autour de la caméra (ambiance orage)
+  updateRain(dt) {
+    const on = this.theme && this.theme.storm;
+    if (!this.rain) {
+      if (!on) return;
+      const N = 2500, pos = new Float32Array(N * 6);
+      for (let i = 0; i < N; i++) { const x = (Math.random() - 0.5) * 60, y = Math.random() * 40 - 15, z = (Math.random() - 0.5) * 60; pos.set([x, y, z, x + 0.05, y - 0.7, z], i * 6); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xaab8c8, transparent: true, opacity: 0.35, depthWrite: false }));
+      this.rain.frustumCulled = false; this.scene.add(this.rain);
+    }
+    this.rain.visible = !!on; if (!on) return;
+    const p = this.rain.geometry.attributes.position, a = p.array, cam = this.camera.position;
+    for (let i = 0; i < a.length; i += 6) {
+      a[i + 1] -= 32 * dt; a[i + 4] -= 32 * dt;
+      if (a[i + 1] < cam.y - 15) { const x = cam.x + (Math.random() - 0.5) * 60, z = cam.z + (Math.random() - 0.5) * 60, y = cam.y + 25; a[i] = x; a[i + 1] = y; a[i + 2] = z; a[i + 3] = x + 0.05; a[i + 4] = y - 0.7; a[i + 5] = z; }
+    }
+    p.needsUpdate = true;
   }
   updateWeather(dt) {
     if (!this.theme || !this.theme.storm) { this.hemi.intensity = this.theme ? this.theme.hemiI : 0.75; return; }
@@ -709,6 +728,8 @@ export class Game {
     this.updateWeather(dt);
     setWind(Math.min(1, Math.max(0, -me.vel.y - 6) / 25) + (this.theme && this.theme.storm ? 0.15 : 0));
     this.tutorial(dt);
+    if (this.mode !== 'menu') setMusic(this.opts.music !== false, st.phase === 'play' && st.R < 90 ? 1 : st.phase === 'play' ? 0.35 : 0);
+    this.updateRain(dt);
     if (this.tagName !== this.names[this.foe]) this.drawTag();
     this.updateProjs(dt);
     this.updateOrbs(dt);
@@ -902,6 +923,6 @@ export class Game {
     R.autoClear = true;
   }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.viewCam.aspect = w / h; this.viewCam.updateProjectionMatrix(); }
-  dispose() { this.disposed = true; setWind(0); }
+  dispose() { this.disposed = true; setWind(0); setMusic(false); }
 }
 const st_play = s => s.phase === 'play';
