@@ -303,6 +303,7 @@ function frame(now) {
       input.f = Math.max(-1, Math.min(1, input.f + gp.f)); input.r = Math.max(-1, Math.min(1, input.r + gp.r));
       input.jump ||= gp.jump; input.sneak ||= gp.sneak; input.fire ||= gp.fire; input.wall ||= gp.wall; input.zoom ||= gp.zoom;
     }
+    game.showTab = keys.has('Tab');
     game.update(dt, input);
     input.mdx = 0; input.mdy = 0;
     game.render();

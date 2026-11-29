@@ -976,6 +976,17 @@ export class Game {
     $('ammoN').textContent = Math.floor(a);
     const bt = BLOCK_TYPES[this.btype || 0]; $('btype').textContent = `Bloc : ${bt.name} (${bt.cost}) · E`; $('btype').className = 'bt' + (this.btype || 0);
     $('ammo').classList.toggle('boost', me.boostT > 0);
+    // alerte énergie basse
+    if (a < 3 && !this.lowWarned && st.phase === 'play') { this.lowWarned = true; sfx.dry(); }
+    if (a > 6) this.lowWarned = false;
+    $('ammoWrap').classList.toggle('low', a < 3);
+    // statistiques en direct (Tab)
+    const tab = $('tabStats');
+    if (this.showTab) {
+      const S = this.stats, r = (lab, k) => `<tr><td>${S[1][k]}</td><th>${lab}</th><td>${S[2][k]}</td></tr>`;
+      tab.innerHTML = `<table><tr><td class="c1">${this.names[1]}</td><th>Manche ${st.round} · ${st.score[1]} – ${st.score[2]}</th><td class="c2">${this.names[2]}</td></tr>${r('blocs posés', 'built')}${r('blocs effacés', 'erased')}${r('tirs au but', 'hits')}</table>` + (this.net ? `<div class="small" style="text-align:center;margin-top:6px">Ping ${this.net.ping || 0} ms</div>` : '');
+      tab.classList.remove('hide');
+    } else tab.classList.add('hide');
     const ws = $('weapons').children;
     for (let i = 0; i < ws.length; i++) { ws[i].classList.toggle('on', i === this.weapon); ws[i].classList.toggle('poor', WEAPONS[i].cost > a); }
     if (this.weapon !== this.lastWeapon) { this.lastWeapon = this.weapon; $('wname').textContent = WEAPONS[this.weapon].name + ' — ' + WEAPONS[this.weapon].desc; $('wname').classList.remove('fade'); void $('wname').offsetWidth; $('wname').classList.add('fade'); }
