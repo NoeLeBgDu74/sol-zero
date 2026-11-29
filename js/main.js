@@ -45,6 +45,8 @@ function renderProfile() {
   $('pStats').innerHTML = `<span><b>${profile.wins}</b> victoires</span><span><b>${profile.losses}</b> défaites</span><span><b>${profile.best}</b> série max</span><span><b>${profile.erased}</b> blocs effacés</span>`;
   $('pSkins').innerHTML = SKINS.map(s => `<button class="skin ${s.id === profile.skin ? 'on' : ''} ${lvl < s.lvl ? 'locked' : ''}" data-id="${s.id}" title="${lvl < s.lvl ? 'Niveau ' + s.lvl : s.name}"><canvas width="48" height="48" data-skin="${s.id}"></canvas><span>${lvl < s.lvl ? '🔒 niv. ' + s.lvl : s.name}</span></button>`).join('');
   $('pSkins').querySelectorAll('canvas').forEach(c => drawSkinPreview(c, +c.dataset.skin));
+  const got = profile.ach || {};
+  $('pAch').innerHTML = ACH.map(a => `<span class="ach ${got[a.id] ? 'on' : ''}" title="${a.name} — ${a.desc}">${a.icon}</span>`).join('') + `<span class="small" style="align-self:center">${Object.keys(got).length} / ${ACH.length}</span>`;
   $('pSkins').querySelectorAll('.skin').forEach(b => b.onclick = () => { const s = SKINS[+b.dataset.id]; if (levelOf(profile.xp) < s.lvl) return; profile.skin = s.id; store.set('profile', profile); renderProfile(); });
 }
 function drawSkinPreview(c, id) {
@@ -57,11 +59,29 @@ function drawSkinPreview(c, id) {
   if (id === 5) { const gr = g.createLinearGradient(0, 0, 48, 48); gr.addColorStop(0, '#ffd76a'); gr.addColorStop(1, '#a8741c'); g.fillStyle = gr; g.fillRect(0, 0, 48, 48); }
   g.strokeStyle = id === 5 ? '#fff2b0' : '#2fd6ff'; g.lineWidth = 4; g.strokeRect(2, 2, 44, 44);
 }
-function onMatchEnd({ won, stats }) {
+const ACH = [
+  { id: 'first', icon: '🏆', name: 'Première victoire', desc: 'Gagner un match' },
+  { id: 'flawless', icon: '💎', name: 'Sans faute', desc: 'Gagner sans perdre une manche' },
+  { id: 'streak3', icon: '🔥', name: 'En feu', desc: '3 victoires d’affilée' },
+  { id: 'hard', icon: '🤖', name: 'Plus fort que la machine', desc: 'Battre l’IA difficile' },
+  { id: 'online', icon: '🌐', name: 'Duelliste', desc: 'Gagner un match en ligne' },
+  { id: 'koth', icon: '👑', name: 'Roi du sommet', desc: 'Gagner un match Roi du sommet' },
+  { id: 'magnet', icon: '🧲', name: 'Attraction fatale', desc: 'Gagner une manche à l’Aimant' },
+  { id: 'sol10', icon: '🕳', name: 'Tapis volé', desc: 'Effacer 10 fois le sol sous l’adversaire' },
+  { id: 'bomb5', icon: '💣', name: 'Artificier', desc: 'Faire sauter l’adversaire 5 fois' },
+  { id: 'build500', icon: '🧱', name: 'Architecte', desc: 'Poser 500 blocs' },
+  { id: 'erase200', icon: '✂', name: 'Gomme humaine', desc: 'Effacer 200 blocs' },
+];
+function onMatchEnd({ won, stats, score, winKinds = [], gm, mode, level, me }) {
+  profile.ach ||= {}; profile.sol = (profile.sol || 0) + winKinds.filter(k => k === 'sol').length; profile.bombs = (profile.bombs || 0) + winKinds.filter(k => k === 'bombe').length;
+  const unlock = id => { if (!profile.ach[id]) { profile.ach[id] = Date.now(); const a = ACH.find(x => x.id === id); setTimeout(() => game?.toast(`${a.icon} Succès débloqué : ${a.name}`), 2800); } };
+  if (won) { unlock('first'); if (score[3 - me] === 0) unlock('flawless'); if (mode === 'solo' && level === 2) unlock('hard'); if (mode !== 'solo') unlock('online'); if (gm === 'koth') unlock('koth'); }
+  if (winKinds.includes('aimant')) unlock('magnet');
   const before = levelOf(profile.xp);
   const gain = (won ? 150 : 50) + Math.min(80, stats.erased * 2) + Math.min(40, Math.round(stats.built * 0.3)) + Math.min(40, stats.hits * 3);
   profile.xp += gain; profile.built += stats.built; profile.erased += stats.erased; profile.hits += stats.hits;
   if (won) { profile.wins++; profile.streak++; profile.best = Math.max(profile.best, profile.streak); } else { profile.losses++; profile.streak = 0; }
+  if (profile.streak >= 3) unlock('streak3'); if (profile.sol >= 10) unlock('sol10'); if (profile.bombs >= 5) unlock('bomb5'); if (profile.built >= 500) unlock('build500'); if (profile.erased >= 200) unlock('erase200');
   store.set('profile', profile);
   const after = levelOf(profile.xp);
   game?.toast(after > before ? `⭐ NIVEAU ${after} ! +${gain} XP` + (SKINS.find(s => s.lvl === after) ? ` · motif « ${SKINS.find(s => s.lvl === after).name} » débloqué` : '') : `+${gain} XP`);

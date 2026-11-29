@@ -282,13 +282,15 @@ export class Game {
   endRound(winner, cause) {
     const st = this.state; if (st.phase !== 'play' && st.phase !== 'count') return;
     st.cause = cause || this.causeText(winner);
+    if (winner === this.me) { const lh = this.lastHit[3 - winner]; (this.winKinds ||= []).push(cause ? 'koth' : lh && this.clock - lh.t < 5 ? lh.kind : 'other'); }
     st.score[winner]++; st.winner = winner; st.t = 0;
     st.phase = st.score[winner] >= (st.win || RULES.winScore) ? 'over' : 'end';
     this.sendState();
     this.onRoundEnd(winner, st.phase === 'over');
   }
   onRoundEnd(winner, over) {
-    if (over && this.opts.onMatchEnd && !this.reported) { this.reported = true; this.opts.onMatchEnd({ won: winner === this.me, stats: this.stats[this.me], score: { ...this.state.score } }); }
+    if (!this.auth && winner === this.me) (this.winKinds ||= []).push(/sommet/.test(this.state.cause || '') ? 'koth' : /aspiré/.test(this.state.cause || '') ? 'aimant' : /sol sous/.test(this.state.cause || '') ? 'sol' : /fait sauter/.test(this.state.cause || '') ? 'bombe' : 'other');
+    if (over && this.opts.onMatchEnd && !this.reported) { this.reported = true; this.opts.onMatchEnd({ won: winner === this.me, stats: this.stats[this.me], score: { ...this.state.score }, winKinds: this.winKinds || [], gm: this.state.gm, mode: this.mode, level: this.opts.difficulty, me: this.me }); this.winKinds = []; }
     if (winner === this.me) sfx.win(); else sfx.lose();
     const box = $('stats');
     if (over) {

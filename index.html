@@ -97,7 +97,7 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 #stats { position:absolute; left:50%; top:52%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 20px; }
 #stats table { border-collapse:collapse; font-family:'Chakra Petch'; } #stats td { font-size:22px; font-weight:700; text-align:center; padding:4px 18px; } #stats th { font:500 13px Inter; color:var(--mute); padding:4px 10px; }
 #stats .c1 { color:var(--c1); font-size:15px; } #stats .c2 { color:var(--c2); font-size:15px; }
-#toast { position:absolute; left:50%; top:22%; transform:translateX(-50%); font:700 18px 'Chakra Petch'; color:#ffd76a; text-shadow:0 2px 10px #000; opacity:0; white-space:nowrap; }
+#toast { position:absolute; left:50%; top:64%; transform:translateX(-50%); font:700 18px 'Chakra Petch'; color:#ffd76a; text-shadow:0 2px 10px #000; opacity:0; white-space:nowrap; }
 #toast.show { animation:toast 2.6s forwards; } @keyframes toast { 0% { opacity:0; transform:translate(-50%,10px); } 10%,75% { opacity:1; transform:translate(-50%,0); } 100% { opacity:0; } }
 #ammo.boost i.on { background:#ffd76a; box-shadow:0 0 8px #ffd76a; }
 #scope { position:absolute; inset:0; opacity:0; transition:opacity .1s; background:radial-gradient(circle at center, transparent 0, transparent 31vmin, rgba(0,0,0,.96) 31.4vmin); }
@@ -125,6 +125,7 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
 .skin canvas { width:28px; height:28px; border-radius:5px; } .skin.on { border-color:var(--c1); box-shadow:0 0 0 1px var(--c1); } .skin.locked { opacity:.45; cursor:not-allowed; }
 #koth { position:absolute; top:96px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; font:600 13px 'Chakra Petch'; color:#ffd76a; text-shadow:0 1px 4px #000; white-space:nowrap; }
 #koth .kb { width:120px; height:8px; border-radius:5px; background:rgba(255,255,255,.12); overflow:hidden; } #kb1 { display:block; height:100%; background:var(--c1); } #koth .kb.r { transform:scaleX(-1); } #kb2 { display:block; height:100%; background:var(--c2); }
+.achs { display:flex; flex-wrap:wrap; gap:5px; } .ach { width:30px; height:30px; display:flex; align-items:center; justify-content:center; border-radius:8px; background:rgba(255,255,255,.04); border:1px solid var(--line); font-size:16px; filter:grayscale(1); opacity:.35; cursor:help; } .ach.on { filter:none; opacity:1; border-color:#ffd76a; }
 #net { position:absolute; left:14px; bottom:14px; font:600 12px 'Chakra Petch'; color:var(--mute); }
 #clickTo { position:fixed; inset:0; z-index:15; display:flex; align-items:center; justify-content:center; background:rgba(5,7,16,.55); cursor:pointer; }
 #clickTo .card { width:min(520px,100%); text-align:center; }
@@ -183,6 +184,7 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
           <div class="prof"><div class="lvl"><span>NIV.</span><b id="pLvl">1</b></div><div style="flex:1"><div class="xpbar"><i id="pXp"></i></div><div class="small" id="pXpT"></div></div></div>
           <div class="pstats" id="pStats"></div>
           <label>Motif de tes blocs</label><div class="skins" id="pSkins"></div>
+          <label>Succès</label><div class="achs" id="pAch"></div>
         </div>
         <div class="box" style="margin-top:14px">
           <h2>Réglages</h2>
