@@ -222,13 +222,18 @@ export class Game {
     if (this.tutoStep < steps.length && this.tutoT >= steps[this.tutoStep][0]) this.toast(steps[this.tutoStep++][1]);
     if (this.tutoStep >= steps.length) this.tutoT = -1;
   }
+  pickArena() {
+    const a = this.opts.arena || 'vide';
+    if (a !== 'hasard') return a;
+    const list = ['vide', 'piliers', 'archipel', 'ponts']; return list[(this.state.round - 1 + (this.arenaOff ??= Math.floor(Math.random() * 4))) % list.length];
+  }
   // ---------- manches ----------
   newRound(first) {
     const st = this.state;
     if (first) { st.score = { 1: 0, 2: 0 }; st.round = 0; }
     st.round++; st.phase = 'count'; st.t = 0; st.R = 99; st.winner = 0; st.cause = ''; st.hold = { 1: 0, 2: 0 };
     this.lastHit = { 1: null, 2: null }; this.clearOrbs(); this.orbT = 12;
-    this.world.reset();
+    this.world.reset(this.pickArena());
     for (const t of [1, 2]) { const p = this.players[t]; p.spawn(START_CELLS[t], START_YAW[t]); p.ammo = RULES.ammoMax; p.cd = 0; }
     this.projs.forEach(p => this.scene.remove(p.mesh)); this.projs = [];
     this.fellSent = false;
@@ -314,7 +319,7 @@ export class Game {
     const ph = foe.alive ? rayBox(o, d, fb.min, fb.max, RULES.range) : null;
     if (ph != null && (!bh || ph < bh.dist)) return { kind: 'player', dist: ph };
     if (bh) {
-      const own = (bh.v & 3) === team;
+      const own = (bh.v & 3) === team || (bh.v & 3) === 3; // on peut construire sur la pierre neutre
       if (own) return bh.prev ? { kind: 'build', cell: bh.prev, dist: bh.dist } : { kind: 'none', dist: bh.dist };
       if (bh.v & 4) return { kind: 'immune', cell: bh.cell, dist: bh.dist };
       return { kind: 'erase', cell: bh.cell, dist: bh.dist };
@@ -425,7 +430,7 @@ export class Game {
       return true;
     }
     if (bh) {
-      if ((bh.v & 3) === team) { if (bh.prev) this.build(team, bh.prev, pr.dir, pr.wall, pr.bt); }
+      if ((bh.v & 3) === team || (bh.v & 3) === 3) { if (bh.prev) this.build(team, bh.prev, pr.dir, pr.wall, pr.bt); }
       else if (bh.v & 4) this.fx('immune', [bh.cell[0] + 0.5, bh.cell[1] + 0.5, bh.cell[2] + 0.5], team);
       else this.erase(team, bh.cell, pr.wall, pr.dir);
       return true;
@@ -953,7 +958,7 @@ export class Game {
     const top = new Map();
     for (const [k, v] of this.world.cells) { const [x, y, z] = unkey(k); const kk = x * 1000 + z; const o = top.get(kk); if (!o || o.y < y) top.set(kk, { x, y, z, v }); }
     for (const c of top.values()) {
-      g.fillStyle = (c.v & 4) ? '#ffd04a' : (c.v & 3) === 1 ? '#2fd6ff' : '#ff7a2f';
+      g.fillStyle = (c.v & 3) === 3 ? '#8d8a94' : (c.v & 4) ? '#ffd04a' : (c.v & 3) === 1 ? '#2fd6ff' : '#ff7a2f';
       g.globalAlpha = 0.55 + Math.max(-0.3, Math.min(0.45, c.y / 20));
       g.fillRect(cx + c.x * S, cx + c.z * S, S + 0.4, S + 0.4);
     }

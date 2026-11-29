@@ -100,6 +100,16 @@ export class World {
       const m = new THREE.InstancedMesh(geo, mat, 1500); m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
       scene.add(m); this.meshes[team + flag] = m;
     }
+    // pierre neutre (arènes) : valeur 7 = équipe 3 + indestructible
+    {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      g.fillStyle = '#6d6a72'; g.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 1600; i++) { const v = Math.random(); g.fillStyle = `rgba(${v > 0.5 ? 255 : 0},${v > 0.5 ? 255 : 0},${v > 0.5 ? 255 : 0},${Math.random() * 0.12})`; g.fillRect(Math.random() * 128, Math.random() * 128, 3, 3); }
+      g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 3; g.strokeRect(2, 2, 124, 124); g.beginPath(); g.moveTo(0, 64); g.lineTo(128, 64); g.moveTo(64, 0); g.lineTo(64, 64); g.moveTo(32, 64); g.lineTo(32, 128); g.moveTo(96, 64); g.lineTo(96, 128); g.stroke();
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0.05 }), 2500); m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
+      scene.add(m); this.meshes[7] = m;
+    }
     this.erosionR = 99;
     this.debris = [];
     this.debrisGeo = new THREE.BoxGeometry(0.33, 0.33, 0.33);
@@ -113,9 +123,21 @@ export class World {
   solid(x, y, z) { return this.cells.has(key(x, y, z)); }
   set(x, y, z, v) { this.setKey(key(x, y, z), v); }
   setKey(k, v) { if (v) { if (!this.cells.has(k) && this.animate) this.born.set(k, performance.now()); this.cells.set(k, v); } else { this.cells.delete(k); this.born.delete(k); } this.dirty = true; }
-  reset() {
+  reset(arena = 'vide') {
     this.clear();
-    for (const t of [1, 2]) { const [x, y, z] = START_CELLS[t]; this.set(x, y, z, t + 4); }
+    const S = (x, y, z) => { if (!this.cells.has(key(x, y, z))) this.cells.set(key(x, y, z), 7); };
+    const sym = (x, y, z) => { S(x, y, z); S(-1 - x, y, z); }; // miroir gauche/droite (équitable pour les 2 joueurs)
+    if (arena === 'piliers') {
+      for (const [x, z, h] of [[-8, -6, 5], [-8, 6, 5], [-3, -10, 4], [-3, 10, 4], [-4, 0, 7], [-11, -2, 3]]) for (let y = -6; y < h - 6; y++) sym(x, y, z);
+      for (let x = -1; x <= 0; x++) for (let z = -1; z <= 0; z++) for (let y = -6; y < 2; y++) S(x, y, z);
+    } else if (arena === 'archipel') {
+      for (const [cx, cz, r] of [[-9, -5, 1], [-9, 6, 1], [-5, 0, 1], [-3, -8, 1], [-3, 9, 1], [-1, 0, 2]]) for (let x = cx - r; x <= cx + r; x++) for (let z = cz - r; z <= cz + r; z++) { if (Math.hypot(x - cx, z - cz) <= r + 0.5) { sym(x, -1, z); if (Math.hypot(x - cx, z - cz) <= r - 0.5) sym(x, -2, z); } }
+    } else if (arena === 'ponts') {
+      for (let x = -12; x <= -1; x++) if (x % 4 !== 0) { sym(x, -1, -4); sym(x, -1, 4); }
+      for (let z = -3; z <= 3; z++) if (Math.abs(z) !== 1) sym(-6, -1, z);
+    }
+    for (const t of [1, 2]) { const [x, y, z] = START_CELLS[t]; this.cells.set(key(x, y, z), t + 4); }
+    this.dirty = true;
     this.erosionR = 99;
   }
   snapshot() { return [...this.cells.entries()]; }

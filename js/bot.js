@@ -157,7 +157,7 @@ export class Bot {
     const pl = g.plan(this.team, o, d, dist);
     if ((pl.kind === 'air' || pl.kind === 'build') && pl.cell[0] === cell[0] && pl.cell[1] === cell[1] && pl.cell[2] === cell[2]) return g.fire(this.team, false, dist);
     // secours : bloc collé à ma structure, tout près (le tir visé toucherait mon propre bloc)
-    const [x, y, z] = cell, own = (a, b, c) => (g.world.get(a, b, c) & 3) === this.team;
+    const [x, y, z] = cell, own = (a, b, c) => { const t = g.world.get(a, b, c) & 3; return t === this.team || t === 3; };
     const touching = own(x + 1, y, z) || own(x - 1, y, z) || own(x, y - 1, z) || own(x, y, z + 1) || own(x, y, z - 1);
     if (touching && dist < 4.5 && me.cd <= 0 && me.ammo >= 1 && g.state.phase === 'play' && g.canPlace(x, y, z)) {
       me.ammo -= 1; me.cd = RULES.cdShot;
