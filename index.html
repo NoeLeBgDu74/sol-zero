@@ -103,6 +103,16 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 #btype.bt1 { color:#7dff9a; border-color:#7dff9a; } #btype.bt2 { color:#cfd6df; border-color:#cfd6df; }
 #hitdir { position:absolute; left:50%; top:50%; width:220px; height:220px; border-radius:50%; opacity:0; border-top:6px solid rgba(255,60,90,.9); filter:drop-shadow(0 0 6px rgba(255,40,80,.8)); }
 #hitdir.show { animation:hd .9s forwards; } @keyframes hd { 0% { opacity:1; } 100% { opacity:0; } }
+#touch { position:fixed; inset:0; z-index:8; touch-action:none; }
+#tStick { position:absolute; width:120px; height:120px; margin:-60px 0 0 -60px; border-radius:50%; border:2px solid rgba(255,255,255,.25); background:rgba(255,255,255,.06); opacity:0; left:18%; top:72%; }
+#tStick.on { opacity:1; } #tKnob { position:absolute; left:35px; top:35px; width:50px; height:50px; border-radius:50%; background:rgba(255,255,255,.35); }
+.tb { position:absolute; display:flex; align-items:center; justify-content:center; border-radius:50%; font:700 14px 'Chakra Petch'; color:#fff; background:rgba(10,13,28,.55); border:2px solid rgba(255,255,255,.25); user-select:none; -webkit-user-select:none; }
+.tb.down { background:rgba(47,214,255,.45); }
+#tFire { right:28px; bottom:110px; width:96px; height:96px; font-size:18px; border-color:var(--me,var(--c1)); }
+.tb.sm { width:62px; height:62px; font-size:11px; } .tb.xs { width:44px; height:44px; font-size:12px; }
+#tWall { right:136px; bottom:96px; } #tJump { right:46px; bottom:24px; } #tZoom { right:136px; bottom:20px; } #tWeap { right:130px; bottom:172px; } #tBlock { right:40px; bottom:222px; } #tPause { left:14px; top:14px; }
+body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8); } body.touch #minimap { width:120px; height:120px; } body.touch #net { display:none; }
+@media (max-width:600px) { #score { transform:translateX(-50%) scale(.75); transform-origin:top center; top:8px; } #minimap { width:90px !important; height:90px !important; top:auto; bottom:300px; right:10px; } #timer { top:52px; font-size:11px; } body.touch #bottom { top:80px; transform:translateX(-50%) scale(.7); } }
 #net { position:absolute; left:14px; bottom:14px; font:600 12px 'Chakra Petch'; color:var(--mute); }
 #clickTo { position:fixed; inset:0; z-index:15; display:flex; align-items:center; justify-content:center; background:rgba(5,7,16,.55); cursor:pointer; }
 #clickTo .card { width:min(520px,100%); text-align:center; }
@@ -129,6 +139,12 @@ input[type=range] { width:100%; accent-color:var(--c1); }
     <div id="ammoWrap"><div id="ammo"></div><span id="ammoN">20</span></div>
   </div>
   <div id="net"></div>
+</div>
+
+<div id="touch" class="hide">
+  <div id="tStick"><div id="tKnob"></div></div>
+  <div class="tb" id="tFire">TIR</div><div class="tb sm" id="tWall">MUR</div><div class="tb sm" id="tJump">SAUT</div>
+  <div class="tb sm" id="tZoom">VISER</div><div class="tb sm" id="tWeap">ARME</div><div class="tb sm" id="tBlock">BLOC</div><div class="tb xs" id="tPause">❚❚</div>
 </div>
 
 <div id="menu" class="screen">

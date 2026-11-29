@@ -81,7 +81,7 @@ addEventListener('wheel', e => {
   if (e.shiftKey) input.poseDist = Math.max(2, Math.min(10, input.poseDist - dir));
   else input.weapon = (input.weapon + dir + WEAPONS.length) % WEAPONS.length;
 }, { passive: true });
-function lock() { initAudio(); setVolume(settings.vol); canvas.requestPointerLock?.(); }
+function lock() { initAudio(); setVolume(settings.vol); if (isTouch) { $('clickTo').classList.add('hide'); return; } canvas.requestPointerLock?.(); }
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   if (game) $('clickTo').classList.toggle('hide', locked);
@@ -102,14 +102,14 @@ function start(mode, opts = {}) {
   document.documentElement.style.setProperty('--me', me === 1 ? 'var(--c1)' : 'var(--c2)');
   input.yaw = game.players[me].yaw; input.pitch = game.players[me].pitch; input.weapon = 0;
   game.resize(innerWidth, innerHeight);
-  $('pauseTitle').textContent = 'PRÊT ?'; $('pauseSub').textContent = 'Clique pour verrouiller la souris et jouer';
+  $('pauseTitle').textContent = 'PRÊT ?'; $('pauseSub').textContent = isTouch ? 'Touche « Reprendre » pour jouer' : 'Clique pour verrouiller la souris et jouer';
   $('clickTo').classList.remove('hide');
 }
 function quit(msg) {
   game?.dispose(); game = null; window.__game = null;
   if (net) { net.off(); net.leave(); net = null; }
   if (document.pointerLockElement) document.exitPointerLock();
-  $('hud').classList.add('hide'); $('clickTo').classList.add('hide'); $('lobby').classList.add('hide');
+  $('hud').classList.add('hide'); $('clickTo').classList.add('hide'); $('touch').classList.add('hide'); $('lobby').classList.add('hide');
   $('menu').classList.remove('hide');
   $('err').textContent = msg || '';
 }
@@ -149,6 +149,44 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ga
 let last = performance.now();
 const idleCam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 let idleGame = null;
+// ---------- tactile (téléphone / tablette) ----------
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const touch = { f: 0, r: 0, fire: false, wall: false, jump: false, zoom: false, stick: null, look: null };
+if (isTouch) {
+  const tz = $('touch'), stick = $('tStick'), knob = $('tKnob');
+  const btn = (id, on, off) => { const el = $(id); el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); initAudio(); on(); el.classList.add('down'); }, { passive: false }); el.addEventListener('touchend', e => { e.preventDefault(); off?.(); el.classList.remove('down'); }, { passive: false }); };
+  btn('tFire', () => touch.fire = true, () => touch.fire = false);
+  btn('tWall', () => touch.wall = true);
+  btn('tJump', () => touch.jump = true, () => touch.jump = false);
+  btn('tZoom', () => touch.zoom = !touch.zoom);
+  btn('tWeap', () => input.weapon = (input.weapon + 1) % WEAPONS.length);
+  btn('tBlock', () => { input.btype = (input.btype + 1) % 3; input.weapon = 0; });
+  btn('tPause', () => { $('clickTo').classList.remove('hide'); });
+  tz.addEventListener('touchstart', e => {
+    for (const t of e.changedTouches) {
+      if (t.clientX < innerWidth * 0.4 && !touch.stick) { touch.stick = { id: t.identifier, x: t.clientX, y: t.clientY }; stick.style.left = t.clientX + 'px'; stick.style.top = t.clientY + 'px'; stick.classList.add('on'); }
+      else if (!touch.look) touch.look = { id: t.identifier, x: t.clientX, y: t.clientY };
+    }
+    e.preventDefault();
+  }, { passive: false });
+  tz.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) {
+      if (touch.stick && t.identifier === touch.stick.id) {
+        let dx = t.clientX - touch.stick.x, dy = t.clientY - touch.stick.y; const l = Math.hypot(dx, dy), m = 55;
+        if (l > m) { dx *= m / l; dy *= m / l; }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`; touch.r = dx / m; touch.f = -dy / m;
+      } else if (touch.look && t.identifier === touch.look.id) {
+        const dx = t.clientX - touch.look.x, dy = t.clientY - touch.look.y; touch.look.x = t.clientX; touch.look.y = t.clientY;
+        const zk = game && game.zoom > 0.5 ? (game.shownWeapon === 3 ? 0.35 : 0.7) : 1, k = 0.0055 * settings.sens * zk;
+        input.yaw -= dx * k; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - dy * k)); input.mdx += dx; input.mdy += dy;
+      }
+    }
+    e.preventDefault();
+  }, { passive: false });
+  const end = e => { for (const t of e.changedTouches) { if (touch.stick && t.identifier === touch.stick.id) { touch.stick = null; touch.f = touch.r = 0; knob.style.transform = ''; stick.classList.remove('on'); } if (touch.look && t.identifier === touch.look.id) touch.look = null; } };
+  tz.addEventListener('touchend', end); tz.addEventListener('touchcancel', end);
+  document.body.classList.add('touch');
+}
 // ---------- manette (Gamepad API) ----------
 const pad = { prev: {}, active: false };
 function readPad(dt) {
@@ -185,6 +223,10 @@ function frame(now) {
     input.jump = locked && keys.has('Space');
     input.fire = locked && mouseL; input.wall = locked && wallClick; wallClick = false;
     input.zoom = locked && keys.has('KeyC');
+    if (isTouch) {
+      if (touch.stick) { input.f = touch.f; input.r = touch.r; } input.jump ||= touch.jump; input.fire ||= touch.fire; input.wall ||= touch.wall; touch.wall = false; input.zoom ||= touch.zoom;
+      $('touch').classList.toggle('hide', !$('clickTo').classList.contains('hide'));
+    }
     const gp = readPad(dt);
     if (gp) {
       if (!locked) $('clickTo').classList.add('hide');
