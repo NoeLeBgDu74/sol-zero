@@ -168,6 +168,26 @@ export async function buildSoldier(team) {
   const holder = new THREE.Group(); holder.position.set(0.16, 1.3, -0.12); wrap.add(holder);
   let gun = buildGun(0, team).group; gun.position.set(0, 0, -0.12); holder.add(gun);
   let walk = 0;
+  // bras qui tiennent l'arme (cinématique inverse CCD sur bras + avant-bras)
+  const chains = [['Right', new THREE.Vector3(0, -0.07, -0.05)], ['Left', new THREE.Vector3(-0.01, -0.03, -0.4)]]
+    .map(([side, grip]) => ({ arm: bone(`mixamorig${side}Arm`), fore: bone(`mixamorig${side}ForeArm`), hand: bone(`mixamorig${side}Hand`), grip }))
+    .filter(c => c.arm && c.fore && c.hand);
+  const _b = new THREE.Vector3(), _e = new THREE.Vector3(), _t = new THREE.Vector3(), _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _wq = new THREE.Quaternion(), _a = new THREE.Vector3(), _c = new THREE.Vector3();
+  function ccd(c) {
+    holder.localToWorld(_t.copy(c.grip));
+    for (let it = 0; it < 6; it++) {
+      for (const b of [c.fore, c.arm]) {
+        b.getWorldPosition(_b); c.hand.getWorldPosition(_e);
+        _a.subVectors(_e, _b).normalize(); _c.subVectors(_t, _b).normalize();
+        if (_a.dot(_c) > 0.9999) continue;
+        _q.setFromUnitVectors(_a, _c);
+        b.getWorldQuaternion(_wq); b.parent.getWorldQuaternion(_pq);
+        b.quaternion.copy(_pq.invert().multiply(_q.multiply(_wq)));
+        b.updateMatrixWorld(true);
+      }
+      c.hand.getWorldPosition(_e); if (_e.distanceTo(_t) < 0.01) break;
+    }
+  }
   return {
     object: wrap,
     setWeapon(wid) { holder.remove(gun); gun = buildGun(wid, team).group; gun.position.set(0, 0, -0.12); holder.add(gun); },
@@ -181,6 +201,8 @@ export async function buildSoldier(team) {
       holder.rotation.x = pitch;
       if (spine) spine.rotation.x += -pitch * 0.5;
       if (head) head.rotation.x += -pitch * 0.4;
+      wrap.updateWorldMatrix(true, true);
+      for (const c of chains) ccd(c);
     },
   };
 }
