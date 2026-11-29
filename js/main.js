@@ -133,7 +133,7 @@ function start(mode, opts = {}) {
   $('menu').classList.add('hide'); $('lobby').classList.add('hide');
   $('hud').classList.remove('hide');
   const tuto = !store.get('tutoDone', false); if (tuto) store.set('tutoDone', true);
-  const rules = { winScore: +$('rWin').value, erosionStart: +$('rEro').value };
+  const rules = { winScore: +$('rWin').value, erosionStart: +$('rEro').value, gameMode: $('rMode').value };
   game = new Game(renderer, mode, net, { fov: settings.fov, tuto, skin: profile.skin, onMatchEnd, music: settings.music, ...rules, ...opts });
   window.__game = game;
   const me = game.me;

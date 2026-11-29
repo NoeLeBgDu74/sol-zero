@@ -26,6 +26,7 @@ const THEMES = [
   { name: 'Orage', top: 0x1a2027, mid: 0x5e6a75, low: 0x2b3138, bot: 0x06080a, fog: 0x48525b, hemiS: 0xc8d4e0, hemiG: 0x20262c, hemiI: 0.8, sun: 0xd2dce6, sunI: 1.1, sunDir: [0.2, 0.5, -0.8], cloud: [0.58, 0.08, 0.55], exp: 1.1, storm: true },
 ];
 export const QUICK = ['GG 👏', 'Viens si t’es cap !', 'Bien joué', 'Oups 😅'];
+const KOTH = { x: 0.5, y: 6, z: 0.5, r: 2.2, time: 15 };
 const BOMB_V = 22, BOMB_UP = 5, BOMB_G = 18;
 const START_YAW = { 1: -Math.PI / 2, 2: Math.PI / 2 };
 const $ = id => document.getElementById(id);
@@ -90,7 +91,8 @@ export class Game {
     this.ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 80, 96, 1, true), rm); this.ring.visible = false; this.scene.add(this.ring);
     this.projs = []; this.flashes = [];
     this.poseDist = 5;
-    this.state = { phase: 'count', t: 0, round: 0, score: { 1: 0, 2: 0 }, R: 99, winner: 0, lastWin: 0, win: opts.winScore || RULES.winScore, eroS: opts.erosionStart || RULES.erosionStart };
+    this.state = { phase: 'count', t: 0, round: 0, score: { 1: 0, 2: 0 }, R: 99, winner: 0, lastWin: 0, win: opts.winScore || RULES.winScore, eroS: opts.erosionStart || RULES.erosionStart, gm: opts.gameMode || 'duel', hold: { 1: 0, 2: 0 } };
+    this.buildCrown();
     this.mm = $('minimap').getContext('2d');
     this.hitMarkT = 0; this.shake = 0; this.fellSent = false; this.netT = 0; this.erodeT = 0;
     this.stats = { 1: { built: 0, erased: 0, hits: 0 }, 2: { built: 0, erased: 0, hits: 0 } };
@@ -224,7 +226,7 @@ export class Game {
   newRound(first) {
     const st = this.state;
     if (first) { st.score = { 1: 0, 2: 0 }; st.round = 0; }
-    st.round++; st.phase = 'count'; st.t = 0; st.R = 99; st.winner = 0; st.cause = '';
+    st.round++; st.phase = 'count'; st.t = 0; st.R = 99; st.winner = 0; st.cause = ''; st.hold = { 1: 0, 2: 0 };
     this.lastHit = { 1: null, 2: null }; this.clearOrbs(); this.orbT = 12;
     this.world.reset();
     for (const t of [1, 2]) { const p = this.players[t]; p.spawn(START_CELLS[t], START_YAW[t]); p.ammo = RULES.ammoMax; p.cd = 0; }
@@ -240,15 +242,46 @@ export class Game {
     const b = v.box(), y = Math.floor(v.pos.y - 0.05);
     for (const [k, nv] of changes) { if (nv) continue; const [x, cy, z] = unkey(k); if (cy === y && b.max.x > x && b.min.x < x + 1 && b.max.z > z && b.min.z < z + 1) { this.markHit(3 - team, 'sol'); return; } }
   }
+  // ---------- mode Roi du sommet ----------
+  buildCrown() {
+    const g = this.crown = new THREE.Group(); g.position.set(KOTH.x, KOTH.y, KOTH.z); g.visible = false; this.scene.add(g);
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffd76a, emissive: 0xffb020, emissiveIntensity: 1.6, metalness: 0.8, roughness: 0.25 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(KOTH.r, 0.06, 8, 48), gold); ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+    const crownG = new THREE.Group(); crownG.position.y = 2.6; g.add(crownG);
+    crownG.add(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.22, 20, 1, true), gold));
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, sp = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.32, 6), gold); sp.position.set(Math.cos(a) * 0.4, 0.26, Math.sin(a) * 0.4); crownG.add(sp); }
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(KOTH.r, KOTH.r, 3, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    beam.position.y = 1.5; g.add(beam);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 60, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false })); pillar.position.y = -30; g.add(pillar);
+    g.userData = { crownG, beam, ring };
+  }
+  inZone(p) { return Math.hypot(p.pos.x - KOTH.x, p.pos.z - KOTH.z) < KOTH.r && p.pos.y > KOTH.y - 0.6 && p.pos.y < KOTH.y + 2.5 && p.pos.y > P.fallY + 1; }
+  updateKoth(dt) {
+    const st = this.state, on = st.gm === 'koth';
+    this.crown.visible = on; $('koth').classList.toggle('hide', !on);
+    if (!on) return;
+    const u = this.crown.userData; u.crownG.rotation.y += dt; u.crownG.position.y = 2.6 + Math.sin(performance.now() / 400) * 0.1;
+    if (!st.hold) st.hold = { 1: 0, 2: 0 };
+    const a = this.inZone(this.players[1]), b = this.inZone(this.players[2]);
+    const owner = a && !b ? 1 : b && !a ? 2 : 0;
+    u.beam.material.color.setHex(owner ? TEAM_COL[owner] : (a && b ? 0xffffff : 0xffd76a)); u.ring.material.emissive.setHex(owner ? TEAM_COL[owner] : 0xffb020);
+    if (this.auth && st.phase === 'play' && owner) {
+      st.hold[owner] += dt;
+      if (st.hold[owner] >= KOTH.time) this.endRound(owner, `${this.names[owner]} a tenu le sommet ${KOTH.time} s`);
+    }
+    for (const t of [1, 2]) $('kb' + t).style.width = Math.min(100, (st.hold[t] || 0) / KOTH.time * 100) + '%';
+    $('kothTxt').textContent = owner ? (owner === this.me ? '👑 Tu tiens le sommet !' : `👑 ${this.names[owner]} tient le sommet !`) : a && b ? '⚔ Sommet disputé' : '👑 Monte au sommet et tiens-le 15 s';
+    if (owner === this.me && !this.kothBeepT) { this.kothBeepT = 1; } if (owner === this.me) { this.kothBeepT -= dt; if (this.kothBeepT <= 0) { this.kothBeepT = 1; sfx.beep(false); } } else this.kothBeepT = 0;
+  }
   causeText(winner) {
     const L = 3 - winner, lh = this.lastHit[L], W = this.names[winner], N = this.names[L];
     if (lh && this.clock - lh.t < 5) return ({ tir: `${W} a poussé ${N} dans le vide`, souffle: `${W} a soufflé ${N} d’un coup de Pousseur`, bombe: `${W} a fait sauter ${N}`, sol: `${W} a effacé le sol sous ${N}`, aimant: `${W} a aspiré ${N} dans le vide` })[lh.kind] || `${N} est tombé`;
     if (this.state.R < 90) return `${N} a été avalé par l’érosion`;
     return `${N} est tombé tout seul`;
   }
-  endRound(winner) {
+  endRound(winner, cause) {
     const st = this.state; if (st.phase !== 'play' && st.phase !== 'count') return;
-    st.cause = this.causeText(winner);
+    st.cause = cause || this.causeText(winner);
     st.score[winner]++; st.winner = winner; st.t = 0;
     st.phase = st.score[winner] >= (st.win || RULES.winScore) ? 'over' : 'end';
     this.sendState();
@@ -726,6 +759,7 @@ export class Game {
     if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
     if (this.themeRound !== st.round) { this.themeRound = st.round; this.applyTheme(st.round - 1); }
     this.updateWeather(dt);
+    this.updateKoth(dt);
     setWind(Math.min(1, Math.max(0, -me.vel.y - 6) / 25) + (this.theme && this.theme.storm ? 0.15 : 0));
     this.tutorial(dt);
     if (this.mode !== 'menu') setMusic(this.opts.music !== false, st.phase === 'play' && st.R < 90 ? 1 : st.phase === 'play' ? 0.35 : 0);

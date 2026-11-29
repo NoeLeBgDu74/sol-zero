@@ -38,14 +38,18 @@ export class Bot {
     if (!me.onGround && me.vel.y < -3) {
       let below = false; for (let i = 1; i < 5; i++) if (this.solid(fc[0], fc[1] - i, fc[2])) below = true;
       if (!below) {
-        const r = this.aimAt(_t.set(me.pos.x + me.vel.x * 0.12, me.pos.y - 1.6, me.pos.z + me.vel.z * 0.12), dt * 3);
-        if (r.err < 0.5) g.fire(this.team, me.ammo >= RULES.wallCost + 1, 2);
+        // viser la cellule où seront mes pieds dans ~0,25 s et y poser une plaque (ou un bloc)
+        const px = me.pos.x + me.vel.x * 0.25, py = me.pos.y + me.vel.y * 0.25 - 0.6, pz = me.pos.z + me.vel.z * 0.25;
+        const cell = [Math.floor(px), Math.floor(py), Math.floor(pz)];
+        const r = this.aimAt(_t.set(cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5), dt * 5);
+        if (r.err < 0.3) { if (me.ammo >= RULES.wallCost + 1 && me.pitch < -0.7) g.fire(this.team, true, r.dist); else this.buildAt(cell, r.dist); }
         if (me.pos.y < -6 && me.ammo >= 3) this.tryHook(dt);
         return;
       }
     }
     // objectif : l'adversaire, ou une orbe de surcharge proche
     let goal = foe.pos;
+    if (g.state.gm === 'koth') goal = new THREE.Vector3(0.5, 6, 0.5);
     for (const o of g.orbs.values()) { const d = Math.hypot(o.pos.x - me.pos.x, o.pos.z - me.pos.z); if (d < 12 && Math.abs(o.pos.y - me.pos.y - 1) < 2.5 && me.ammo > 4) goal = new THREE.Vector3(o.pos.x, me.pos.y, o.pos.z); }
     const fp = goal, dx = fp.x - me.pos.x, dz = fp.z - me.pos.z, hd = Math.hypot(dx, dz);
     const foeEye = foe.eyePos(new THREE.Vector3());
@@ -67,7 +71,8 @@ export class Bot {
       return;
     }
     // 2) attaque
-    if (fdist < RULES.range - 1 && los && foe.alive && !g.shielded()) {
+    const koth = g.state.gm === 'koth', kothFight = !koth || fdist < 13 || g.inZone(foe) || g.inZone(me);
+    if (fdist < RULES.range - 1 && los && foe.alive && !g.shielded() && kothFight) {
       if (this.think <= 0) { this.think = [0.9, 0.55, 0.3][this.level] + Math.random() * 0.3; this.err.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar([2.2, 1.2, 0.5][this.level]); this.choice = this.pickAttack(fdist); }
       const ffc = this.feetCell(foe);
       const under = g.world.get(ffc[0], ffc[1], ffc[2]);
@@ -121,10 +126,17 @@ export class Bot {
     this.stuckT = hs < 0.4 && this.solid(fc[0] + ax, fc[1], fc[2] + az) ? this.stuckT + dt : 0;
     if (this.stuckT > 1.2 && this.detourT <= 0) { this.detour = Math.random() < 0.5 ? 1 : -1; this.detourT = 2.2; this.stuckT = 0; }
     const nx = fc[0] + ax, nz = fc[2] + az;
-    const climb = goal === foe.pos && foe.pos.y - me.pos.y > 2.5 && hasGround;
+    const climb = (goal === foe.pos ? foe.pos.y : goal.y) - me.pos.y > (goal === foe.pos ? 2.5 : 0.5) && (hasGround || (this.pillar && !me.onGround)) && (goal === foe.pos || Math.hypot(goal.x - me.pos.x, goal.z - me.pos.z) < 1.6);
     if (climb) { // pilier : sauter + poser sous soi
-      me.input.jump = me.onGround;
-      if (!me.onGround && me.vel.y < 1) { const r = this.aimAt(_t.set(fc[0] + 0.5, fc[1] + 1.5, fc[2] + 0.5), dt * 3); if (r.err < 0.3) this.buildAt([fc[0], fc[1] + 1, fc[2]], r.dist); }
+      if (me.onGround && Math.hypot(me.vel.x, me.vel.z) > 0.8) { this.pillar = null; return; } // s'arrêter avant de monter
+      if (me.onGround) { this.pillar = [fc[0], fc[1], fc[2]]; me.input.jump = true; }
+      const pb = this.pillar;
+      if (pb) {
+        // rester centré sur la colonne
+        this.walkToward(new THREE.Vector3(pb[0] + 0.5, 0, pb[2] + 0.5), dt, true);
+        const r = this.aimAt(_t.set(pb[0] + 0.5, pb[1] + 1.5, pb[2] + 0.5), dt * 4);
+        if (!me.onGround && me.pos.y > pb[1] + 2.03 && r.err < 0.35 && this.buildAt([pb[0], pb[1] + 1, pb[2]], r.dist)) this.pillar = null;
+      }
       return;
     }
     if (!me.onGround) { this.walkToward(fp, dt); return; }
@@ -144,6 +156,15 @@ export class Bot {
     const o = me.eyePos(new THREE.Vector3()), d = me.lookDir(new THREE.Vector3());
     const pl = g.plan(this.team, o, d, dist);
     if ((pl.kind === 'air' || pl.kind === 'build') && pl.cell[0] === cell[0] && pl.cell[1] === cell[1] && pl.cell[2] === cell[2]) return g.fire(this.team, false, dist);
+    // secours : bloc collé à ma structure, tout près (le tir visé toucherait mon propre bloc)
+    const [x, y, z] = cell, own = (a, b, c) => (g.world.get(a, b, c) & 3) === this.team;
+    const touching = own(x + 1, y, z) || own(x - 1, y, z) || own(x, y - 1, z) || own(x, y, z + 1) || own(x, y, z - 1);
+    if (touching && dist < 4.5 && me.cd <= 0 && me.ammo >= 1 && g.state.phase === 'play' && g.canPlace(x, y, z)) {
+      me.ammo -= 1; me.cd = RULES.cdShot;
+      g.spawnProj(this.team, o, _t.set(x + 0.5, y + 0.5, z + 0.5).sub(o).normalize().clone(), { kind: 'hit', dist }, false, dist, false);
+      g.build(this.team, cell, d, false);
+      return true;
+    }
     return false;
   }
   pickAttack(dist) {
