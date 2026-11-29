@@ -36,6 +36,11 @@ Soldat réaliste animé (GLB three.js, bras en cinématique inverse), armes PBR 
 silhouette à travers les murs, radar, bilan de fin de match, cause de défaite, tutoriel de première partie.
 Profil local : niveaux/XP, 6 motifs de blocs (visibles en ligne), 11 succès. Manette, tactile, PWA installable, qualité réglable.
 
+## Confort et extras
+Accroupi (Maj / B / bouton tactile) pour ne pas tomber du bord · bac à sable (énergie infinie, mannequin) · annonceur vocal ·
+aide en jeu (H) · statistiques en direct (Tab) · caméra cinématique sur le vainqueur quand on tombe · boutons Revanche / Menu ·
+style de blocs Néon ou Réaliste (béton peint) · inversion de la visée · couleur du viseur · qualité moyenne par défaut sur mobile.
+
 ## Code
 `js/world.js` grille voxel + DDA + rendu instancié · `player.js` physique · `game.js` règles, tirs, réseau, HUD ·
 `bot.js` IA · `models.js` soldat et armes · `net.js` PeerJS · `audio.js` sons · `main.js` menus/entrées.
