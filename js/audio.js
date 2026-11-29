@@ -40,6 +40,8 @@ export function setMusic(on, intensity = 0) {
     };
     music.intensity = 0; music.timer = setInterval(tick, 250); tick();
   }
+  if (music.lastOn === on && Math.abs((music.lastI ?? -1) - intensity) < 0.05) return;
+  music.lastOn = on; music.lastI = intensity;
   music.intensity = intensity;
   const t = ctx.currentTime;
   music.out.gain.setTargetAtTime(on ? 0.5 : 0, t, 0.8);
@@ -55,6 +57,7 @@ export function setWind(level) {
     src.connect(f).connect(g).connect(master); src.start();
     wind = { f, g };
   }
+  level = Math.round(level * 20) / 20; if (wind.last === level) return; wind.last = level;
   const t = ctx.currentTime;
   wind.g.gain.setTargetAtTime(0.03 + level * 0.35, t, 0.2);
   wind.f.frequency.setTargetAtTime(300 + level * 1800, t, 0.2);
