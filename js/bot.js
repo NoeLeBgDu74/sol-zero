@@ -44,7 +44,10 @@ export class Bot {
         return;
       }
     }
-    const fp = foe.pos, dx = fp.x - me.pos.x, dz = fp.z - me.pos.z, hd = Math.hypot(dx, dz);
+    // objectif : l'adversaire, ou une orbe de surcharge proche
+    let goal = foe.pos;
+    for (const o of g.orbs.values()) { const d = Math.hypot(o.pos.x - me.pos.x, o.pos.z - me.pos.z); if (d < 12 && Math.abs(o.pos.y - me.pos.y - 1) < 2.5 && me.ammo > 4) goal = new THREE.Vector3(o.pos.x, me.pos.y, o.pos.z); }
+    const fp = goal, dx = fp.x - me.pos.x, dz = fp.z - me.pos.z, hd = Math.hypot(dx, dz);
     const foeEye = foe.eyePos(new THREE.Vector3());
     const myEye = me.eyePos(new THREE.Vector3());
     const toFoe = foeEye.clone().sub(myEye); const fdist = toFoe.length(); toFoe.normalize();
@@ -91,7 +94,7 @@ export class Bot {
     this.stuckT = hs < 0.4 && this.solid(fc[0] + ax, fc[1], fc[2] + az) ? this.stuckT + dt : 0;
     if (this.stuckT > 1.2 && this.detourT <= 0) { this.detour = Math.random() < 0.5 ? 1 : -1; this.detourT = 2.2; this.stuckT = 0; }
     const nx = fc[0] + ax, nz = fc[2] + az;
-    const climb = foe.pos.y - me.pos.y > 2.5 && hasGround;
+    const climb = goal === foe.pos && foe.pos.y - me.pos.y > 2.5 && hasGround;
     if (climb) { // pilier : sauter + poser sous soi
       me.input.jump = me.onGround;
       if (!me.onGround && me.vel.y < 1) { const r = this.aimAt(_t.set(fc[0] + 0.5, fc[1] + 1.5, fc[2] + 0.5), dt * 3); if (r.err < 0.3) this.buildAt([fc[0], fc[1] + 1, fc[2]], r.dist); }

@@ -17,6 +17,13 @@ export const WEAPONS = [
   { id: 'rail', name: 'Rail', icon: '━', cost: 5, cd: 1.1, desc: 'Rayon 45 m · efface jusqu’à 3 blocs ennemis alignés (ne pousse pas)' },
   { id: 'hook', name: 'Grappin', icon: '⚓', cost: 3, cd: 0.8, desc: 'S’accroche à un bloc (30 m) et te tire dessus' },
 ];
+// Ambiances : une par manche (même ordre chez les deux joueurs)
+const THEMES = [
+  { name: 'Crépuscule', top: 0x0d1636, mid: 0xff9d6b, low: 0x3a2550, bot: 0x020308, fog: 0x5a4064, hemiS: 0xc6d6ff, hemiG: 0x2a1830, hemiI: 0.75, sun: 0xffe2c4, sunI: 2.2, sunDir: [0.6, 0.12, -0.8], cloud: [0.9, 0.4, 0.75], exp: 1.05 },
+  { name: 'Aube glacée', top: 0x2f62b0, mid: 0xffd9b0, low: 0x8ea6cf, bot: 0x0e1422, fog: 0x9fb0cc, hemiS: 0xe6f0ff, hemiG: 0x405070, hemiI: 0.95, sun: 0xfff3dc, sunI: 2.4, sunDir: [-0.7, 0.18, -0.6], cloud: [0.6, 0.25, 0.9], exp: 1.0 },
+  { name: 'Nuit néon', top: 0x02030a, mid: 0x4a1478, low: 0x170a36, bot: 0x000000, fog: 0x1c0e38, hemiS: 0x7a6cff, hemiG: 0x200a30, hemiI: 0.55, sun: 0x9fb2ff, sunI: 1.0, sunDir: [0.3, 0.35, 0.8], cloud: [0.78, 0.5, 0.45], exp: 1.25 },
+  { name: 'Orage', top: 0x1a2027, mid: 0x5e6a75, low: 0x2b3138, bot: 0x06080a, fog: 0x48525b, hemiS: 0xc8d4e0, hemiG: 0x20262c, hemiI: 0.8, sun: 0xd2dce6, sunI: 1.1, sunDir: [0.2, 0.5, -0.8], cloud: [0.58, 0.08, 0.55], exp: 1.1, storm: true },
+];
 const BOMB_V = 22, BOMB_UP = 5, BOMB_G = 18;
 const START_YAW = { 1: -Math.PI / 2, 2: Math.PI / 2 };
 const $ = id => document.getElementById(id);
@@ -87,18 +94,18 @@ export class Game {
     const s = this.scene;
     const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 40, 20), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(0x0d1636) }, mid: { value: new THREE.Color(0xff9d6b) }, low: { value: new THREE.Color(0x3a2550) }, bot: { value: new THREE.Color(0x020308) } },
+      uniforms: { top: { value: new THREE.Color(0x0d1636) }, mid: { value: new THREE.Color(0xff9d6b) }, low: { value: new THREE.Color(0x3a2550) }, bot: { value: new THREE.Color(0x020308) }, sunDir: { value: new THREE.Vector3(0.6, 0.12, -0.8).normalize() }, flash: { value: 0 } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec3 vP; uniform vec3 top, mid, low, bot;
+      fragmentShader: `varying vec3 vP; uniform vec3 top, mid, low, bot, sunDir; uniform float flash;
         void main(){ float h = vP.y; vec3 c = h > 0. ? mix(mid, top, smoothstep(0., .55, h)) : mix(mid, low, smoothstep(0., .18, -h));
           if (h < -.18) c = mix(low, bot, smoothstep(.18, .7, -h));
-          float sun = pow(max(dot(vP, normalize(vec3(.6,.12,-.8))), 0.), 220.); c += vec3(1.,.8,.55)*sun*2.;
+          float sun = pow(max(dot(vP, sunDir), 0.), 220.); c += vec3(1.,.8,.55)*sun*2.; c += vec3(.75,.8,1.)*flash*.6;
           gl_FragColor = vec4(c, 1.); }` }));
     s.add(sky); this.sky = sky;
     const pm = new THREE.PMREMGenerator(this.R);
     s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.55;
     s.fog = new THREE.Fog(0x5a4064, 45, 330);
-    s.add(new THREE.HemisphereLight(0xc6d6ff, 0x2a1830, 0.75));
+    this.hemi = new THREE.HemisphereLight(0xc6d6ff, 0x2a1830, 0.75); s.add(this.hemi);
     const sun = this.sun = new THREE.DirectionalLight(0xffe2c4, 2.2);
     sun.position.set(30, 45, -40); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = sc.bottom = -42; sc.right = sc.top = 42; sc.near = 1; sc.far = 160;
@@ -138,6 +145,28 @@ export class Game {
     abyss.position.set(0, -260, 0); abyss.scale.setScalar(500); s.add(abyss);
   }
 
+  applyTheme(i) {
+    const T = THEMES[((i % THEMES.length) + THEMES.length) % THEMES.length]; this.theme = T;
+    const u = this.sky.material.uniforms;
+    u.top.value.setHex(T.top); u.mid.value.setHex(T.mid); u.low.value.setHex(T.low); u.bot.value.setHex(T.bot);
+    if (u.sunDir) u.sunDir.value.set(...T.sunDir).normalize();
+    this.scene.fog.color.setHex(T.fog);
+    this.hemi.color.setHex(T.hemiS); this.hemi.groundColor.setHex(T.hemiG); this.hemi.intensity = T.hemiI;
+    this.sun.color.setHex(T.sun); this.sun.intensity = T.sunI;
+    for (const c of this.clouds) c.material.color.setHSL(T.cloud[0] + Math.random() * 0.05, T.cloud[1], T.cloud[2]);
+    this.R.toneMappingExposure = T.exp;
+    this.lightningT = 3 + Math.random() * 5;
+    if (this.mode !== 'menu') this.toast(`Ambiance : ${T.name}`);
+  }
+  updateWeather(dt) {
+    if (!this.theme || !this.theme.storm) { this.hemi.intensity = this.theme ? this.theme.hemiI : 0.75; return; }
+    this.lightningT -= dt;
+    if (this.lightningT <= 0) { this.lightningT = 4 + Math.random() * 7; this.flashT = 0.25; setTimeout(() => sfx.thunder?.(), 300 + Math.random() * 900); }
+    this.flashT = Math.max(0, (this.flashT || 0) - dt);
+    const f = this.flashT > 0 ? (Math.sin(this.flashT * 60) > 0 ? 1 : 0.3) : 0;
+    this.hemi.intensity = this.theme.hemiI + f * 3.5;
+    this.sky.material.uniforms.flash && (this.sky.material.uniforms.flash.value = f);
+  }
   // ---------- manches ----------
   newRound(first) {
     const st = this.state;
@@ -615,6 +644,8 @@ export class Game {
     if (st.phase !== 'play') this.warned = false;
     // envoi de ma position
     if (this.net) { this.posT = (this.posT || 0) - dt; if (this.posT <= 0) { this.posT = 0.05; this.net.send({ t: 'p', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, w: this.weapon }); } }
+    if (this.themeRound !== st.round) { this.themeRound = st.round; this.applyTheme(st.round - 1); }
+    this.updateWeather(dt);
     this.updateProjs(dt);
     this.updateOrbs(dt);
     // bruits de pas
@@ -710,7 +741,7 @@ export class Game {
     for (const r of this.rocks) { r.rotation.y += r.userData.spin * dt; r.position.y += Math.sin(t * 0.4 + r.userData.bob) * 0.01; }
     for (const c of this.clouds) { c.position.x += dt * 1.2; if (c.position.x > 280) c.position.x = -280; }
     this.sky.position.copy(this.camera.position);
-    this.sun.position.set(me.pos.x * 0 + 30, 45, -40); this.sun.target.position.set(0, 0, 0);
+    const sd = this.theme ? this.theme.sunDir : [0.6, 0.12, -0.8]; this.sun.position.set(sd[0] * 60, Math.max(25, sd[1] * 160), sd[2] * 60); this.sun.target.position.set(0, 0, 0);
   }
 
   updateArc(on, me) {

@@ -15,13 +15,22 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 // ---------- réglages ----------
 const store = { get(k, d) { try { const v = localStorage.getItem('solzero_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('solzero_' + k, JSON.stringify(v)); } catch (e) { } } };
-const settings = { name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
+const settings = { quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
 $('name').value = settings.name;
 for (const k of ['sens', 'fov', 'vol']) {
   const el = $(k), lab = $(k + 'V');
   el.value = settings[k]; lab.textContent = k === 'vol' ? Math.round(settings[k] * 100) + ' %' : settings[k];
   el.oninput = () => { settings[k] = +el.value; store.set(k, settings[k]); lab.textContent = k === 'vol' ? Math.round(settings[k] * 100) + ' %' : settings[k]; if (k === 'vol') setVolume(settings.vol); if (k === 'fov' && game) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); } };
 }
+function applyQuality() {
+  const q = settings.quality;
+  renderer.setPixelRatio(q === 'basse' ? 0.75 : q === 'moyenne' ? 1 : Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  const sh = q !== 'basse';
+  if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; for (const gm of [game, idleGame]) gm?.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
+}
+$('quality').value = settings.quality;
+$('quality').onchange = () => { settings.quality = $('quality').value; store.set('quality', settings.quality); applyQuality(); };
 $('name').oninput = () => { settings.name = $('name').value.trim(); store.set('name', settings.name); };
 const myName = () => settings.name || 'Joueur';
 $('wlist').innerHTML = WEAPONS.map((w, i) => `<div><span class="ic">${w.icon}</span><b>${i + 1}. ${w.name}</b><span>${w.desc} · ${w.cost} énergie</span></div>`).join('');
@@ -139,7 +148,8 @@ let last = performance.now();
 const idleCam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 let idleGame = null;
 function frame(now) {
-  requestAnimationFrame(frame);
+  applyQuality();
+requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (game) {
     const locked = document.pointerLockElement === canvas;
