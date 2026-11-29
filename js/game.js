@@ -8,13 +8,13 @@ import { buildGun, buildHands, buildSoldier } from './models.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export const RULES = { range: 26, ammoMax: 20, regen: 4, wallCost: 5, cdShot: 0.15, cdWall: 0.55, projSpeed: 70,
-  winScore: 5, countdown: 3, erosionStart: 60, erosionDur: 50, erosionR0: 34, erosionR1: 2, buildMinY: -20, buildMaxY: 60, push: 9.5, pushUp: 4.8 };
+  winScore: 5, countdown: 3, erosionStart: 60, erosionDur: 50, erosionR0: 34, erosionR1: 2, shield: 8, buildMinY: -20, buildMaxY: 60, push: 9.5, pushUp: 4.8 };
 // Armes (énergie partagée). Clic droit = mur avec n'importe quelle arme.
 export const WEAPONS = [
   { id: 'build', name: 'Bâtisseur', icon: '▣', cost: 1, cd: 0.15, desc: 'Construit · efface un bloc ennemi · pousse' },
   { id: 'blast', name: 'Pousseur', icon: '◎', cost: 4, cd: 0.75, desc: 'Souffle à courte portée (9 m) · vers le sol = super saut' },
   { id: 'bomb', name: 'Bombe', icon: '●', cost: 6, cd: 1.0, desc: 'Lancer en cloche · efface les blocs ennemis autour' },
-  { id: 'rail', name: 'Rail', icon: '━', cost: 5, cd: 1.2, desc: 'Rayon 60 m · traverse 3 blocs ennemis · grosse poussée' },
+  { id: 'rail', name: 'Rail', icon: '━', cost: 5, cd: 1.1, desc: 'Rayon 45 m · efface jusqu’à 3 blocs ennemis alignés (ne pousse pas)' },
   { id: 'hook', name: 'Grappin', icon: '⚓', cost: 3, cd: 0.8, desc: 'S’accroche à un bloc (30 m) et te tire dessus' },
 ];
 const START_YAW = { 1: -Math.PI / 2, 2: Math.PI / 2 };
@@ -51,6 +51,8 @@ export class Game {
     this.soldier = null;
     if (mode !== 'menu') buildSoldier(this.foe).then(s => { if (!s || this.disposed) return; this.soldier = s; this.avatar.children.forEach(c => { if (!c.userData.isGhost) c.visible = false; }); this.avatar.add(s.object); });
     this.foeLast = new THREE.Vector3(); this.foeSpeed = 0;
+    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), new THREE.MeshBasicMaterial({ color: TEAM_COL[this.foe], transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.bubble.position.y = 0.95; this.avatar.add(this.bubble);
     this.recoil = 0; this.bob = 0;
     // aperçu
     const gm = new THREE.MeshBasicMaterial({ color: TEAM_COL[this.me], transparent: true, opacity: 0.22, depthWrite: false });
@@ -318,7 +320,7 @@ export class Game {
     const W = WEAPONS[wid], col = TEAM_COL[team];
     const start = o.clone().addScaledVector(d, 0.8).add(new THREE.Vector3(0, -0.15, 0));
     if (W.id === 'rail' || W.id === 'hook') {
-      const maxD = W.id === 'rail' ? 60 : 30;
+      const maxD = W.id === 'rail' ? 45 : 30;
       const h = this.world.raycast(o, d, maxD);
       const end = o.clone().addScaledVector(d, h ? h.dist : maxD);
       this.beam(start, end, W.id === 'rail' ? col : 0xdddddd, W.id === 'rail' ? 0.09 : 0.03, W.id === 'rail' ? 0.35 : (h ? 0.8 : 0.15));
@@ -388,14 +390,12 @@ export class Game {
         this.fx('hit', foe.pos.clone().setY(foe.pos.y + 1).toArray(), team); this.stats[team].hits++;
       }
     } else if (W.id === 'rail') {
-      const pos = o.clone(); let rem = 60, pierced = 0; const changes = [];
+      const pos = o.clone(); let rem = 45, pierced = 0; const changes = [];
       while (rem > 0) {
         const bh = this.world.raycast(pos, d, rem);
         const fb = foe.box(), ph = rayBox(pos, d, fb.min, fb.max, rem);
         if (ph != null && (!bh || ph < bh.dist)) {
-          const hl = Math.hypot(d.x, d.z) || 1;
-          this.applyPush(foeT, d.x / hl * 15, 5.5, d.z / hl * 15);
-          this.fx('hit', pos.clone().addScaledVector(d, ph).toArray(), team); this.stats[team].hits++;
+          this.fx('immune', pos.clone().addScaledVector(d, ph).toArray(), team);
           break;
         }
         if (!bh) break;
@@ -411,7 +411,9 @@ export class Game {
       }
     }
   }
+  shielded() { return this.state.phase !== 'play' || this.state.t < RULES.shield; }
   applyPush(team, x, y, z) {
+    if (this.shielded()) { const p = this.players[team].pos; this.fx('immune', [p.x, p.y + 1, p.z], 3 - team); return; }
     if (team === this.me || (this.bot && team === this.bot.team)) { this.players[team].push(x, y, z); if (team === this.me) { this.shake = 0.35; sfx.hit(); } }
     else if (this.net) this.net.send({ t: 'push', v: [x, y, z] });
   }
@@ -540,6 +542,7 @@ export class Game {
     if (this.net) { foe.pos.lerp(this.foeTarget, Math.min(1, dt * 15)); foe.yaw = this.foeYaw; foe.pitch = this.foePitch; }
     this.avatar.position.copy(foe.pos); this.avatar.rotation.y = foe.yaw; this.avatar.userData.head.rotation.x = foe.pitch;
     this.avatar.visible = foe.pos.y > P.fallY - 30;
+    this.bubble.visible = this.shielded(); this.bubble.material.opacity = 0.08 + Math.sin(performance.now() / 120) * 0.04;
     if (dt > 0) { const sp = Math.hypot(foe.pos.x - this.foeLast.x, foe.pos.z - this.foeLast.z) / dt; this.foeSpeed += (sp - this.foeSpeed) * Math.min(1, dt * 10); this.foeLast.copy(foe.pos); }
     if (this.soldier) {
       this.avatar.userData.head.rotation.x = 0;
@@ -602,7 +605,7 @@ export class Game {
     $('n1').textContent = this.names[1]; $('n2').textContent = this.names[2];
     const tt = st.phase === 'play' ? st.t : 0;
     const left = RULES.erosionStart - tt;
-    $('timer').textContent = st.phase !== 'play' ? `Manche ${st.round}` : left > 0 ? `Érosion dans ${Math.ceil(left)} s` : `⚠ Le vide ronge l’arène · ${st.R.toFixed(0)} m`;
+    $('timer').textContent = st.phase !== 'play' ? `Manche ${st.round}` : tt < RULES.shield ? `🛡 Boucliers actifs encore ${Math.ceil(RULES.shield - tt)} s · construis !` : left > 0 ? `Érosion dans ${Math.ceil(left)} s` : `⚠ Le vide ronge l’arène · ${st.R.toFixed(0)} m`;
     $('timer').classList.toggle('warn', st.phase === 'play' && left <= 10);
     // munitions
     const segs = $('ammo').children, a = me.ammo;

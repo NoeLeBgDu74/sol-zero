@@ -11,7 +11,7 @@ export class Bot {
     this.g = game; this.team = team; this.level = level; // 0 facile, 1 normal, 2 dur
     this.reset();
   }
-  reset() { this.think = 0; this.aimYaw = null; this.task = null; this.pillarT = 0; this.err = new THREE.Vector3(); this.wait = 1 + Math.random(); }
+  reset() { this.stuckT = 0; this.detour = 0; this.detourT = 0; this.think = 0; this.aimYaw = null; this.task = null; this.pillarT = 0; this.err = new THREE.Vector3(); this.wait = 1 + Math.random(); }
   get me() { return this.g.players[this.team]; }
   get foe() { return this.g.players[3 - this.team]; }
   solid(x, y, z) { return this.g.world.solid(x, y, z); }
@@ -51,7 +51,7 @@ export class Bot {
     const los = !g.world.raycast(myEye, toFoe, fdist);
     this.think -= dt;
     // 2) attaque
-    if (fdist < RULES.range - 1 && los && foe.alive) {
+    if (fdist < RULES.range - 1 && los && foe.alive && !g.shielded()) {
       if (this.think <= 0) { this.think = [0.9, 0.55, 0.3][this.level] + Math.random() * 0.3; this.err.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar([2.2, 1.2, 0.5][this.level]); this.choice = this.pickAttack(fdist); }
       const ffc = this.feetCell(foe);
       const under = g.world.get(ffc[0], ffc[1], ffc[2]);
@@ -59,31 +59,62 @@ export class Bot {
       if (this.choice === 'under' && under && (under & 3) !== this.team && !(under & 4)) target = _t.set(ffc[0] + 0.5, ffc[1] + 0.5, ffc[2] + 0.5).clone();
       else { target = foe.pos.clone().add(new THREE.Vector3(foe.vel.x * fdist / 70, 0.9, foe.vel.z * fdist / 70)).add(this.err); if (this.choice !== 'shot') wid = WIDS()[this.choice] || 0; }
       const r = this.aimAt(target, dt);
-      if (r.err < 0.06 + this.err.length() * 0.02) { if (wid) g.useWeapon(this.team, wid); else g.fire(this.team, false); }
+      if (r.err < 0.06 + this.err.length() * 0.02) {
+        if (wid) g.useWeapon(this.team, wid);
+        else {
+          // jamais de tir qui collerait un bloc sur ma propre structure (ça me boucherait la route)
+          const pl = g.plan(this.team, me.eyePos(new THREE.Vector3()), me.lookDir(new THREE.Vector3()), 12);
+          if ((pl.kind === 'player' && !g.shielded()) || pl.kind === 'erase') g.fire(this.team, false, 12);
+        }
+      }
       // reste au bord sans tomber, avance un peu si loin
       if (hd > 12) this.walkToward(fp, dt);
       return;
     }
-    // 3) construire un pont vers l'adversaire
+    // 3) construire un pont vers l'adversaire (avec détour si coincé)
     if (me.ammo < 2) return;
-    const dirx = dx / (hd || 1), dirz = dz / (hd || 1);
-    const ax = Math.abs(dirx) > Math.abs(dirz) ? Math.sign(dirx) : 0, az = ax ? 0 : Math.sign(dirz);
+    let dirx = dx / (hd || 1), dirz = dz / (hd || 1);
+    { // marche d'un bloc droit devant : sauter dessus
+      const sx = Math.abs(dirx) > Math.abs(dirz) ? Math.sign(dirx) : 0, sz = sx ? 0 : Math.sign(dirz);
+      if (this.solid(fc[0] + sx, fc[1] + 1, fc[2] + sz) && !this.solid(fc[0] + sx, fc[1] + 2, fc[2] + sz) && !this.solid(fc[0] + sx, fc[1] + 3, fc[2] + sz) && !this.solid(fc[0], fc[1] + 3, fc[2])) {
+        this.detourT = 0; me.input.jump = me.onGround; this.walkToward(fp, dt); return;
+      }
+    }
+    if (this.detourT > 0) { this.detourT -= dt; const t = dirx; dirx = -dirz * this.detour; dirz = t * this.detour; }
+    let ax = Math.abs(dirx) > Math.abs(dirz) ? Math.sign(dirx) : 0, az = ax ? 0 : Math.sign(dirz);
+    // obstacle devant à hauteur du corps
+    if (this.solid(fc[0] + ax, fc[1] + 1, fc[2] + az) || this.solid(fc[0] + ax, fc[1] + 2, fc[2] + az)) {
+      if (!this.solid(fc[0] + ax, fc[1] + 2, fc[2] + az) && !this.solid(fc[0] + ax, fc[1] + 3, fc[2] + az) && !this.solid(fc[0], fc[1] + 3, fc[2])) me.input.jump = me.onGround;
+      else if (this.detourT <= 0) { this.detour = Math.random() < 0.5 ? 1 : -1; this.detourT = 2.2; }
+    }
+    const hs = Math.hypot(me.vel.x, me.vel.z);
+    this.stuckT = hs < 0.4 && this.solid(fc[0] + ax, fc[1], fc[2] + az) ? this.stuckT + dt : 0;
+    if (this.stuckT > 1.2 && this.detourT <= 0) { this.detour = Math.random() < 0.5 ? 1 : -1; this.detourT = 2.2; this.stuckT = 0; }
     const nx = fc[0] + ax, nz = fc[2] + az;
     const climb = foe.pos.y - me.pos.y > 2.5 && hasGround;
     if (climb) { // pilier : sauter + poser sous soi
       me.input.jump = me.onGround;
-      if (!me.onGround && me.vel.y < 1) { const r = this.aimAt(_t.set(me.pos.x, me.pos.y - 0.6, me.pos.z), dt * 3); if (r.err < 0.3) g.fire(this.team, false, 1.6); }
+      if (!me.onGround && me.vel.y < 1) { const r = this.aimAt(_t.set(fc[0] + 0.5, fc[1] + 1.5, fc[2] + 0.5), dt * 3); if (r.err < 0.3) this.buildAt([fc[0], fc[1] + 1, fc[2]], r.dist); }
       return;
     }
+    if (!me.onGround) { this.walkToward(fp, dt); return; }
     if (!this.solid(nx, fc[1], nz)) {
       const tgt = _t.set(nx + 0.5, fc[1] + 0.5, nz + 0.5).clone();
       const r = this.aimAt(tgt, dt);
-      if (r.err < 0.12) g.fire(this.team, false, Math.max(1.5, r.dist));
+      if (r.err < 0.12) this.buildAt([nx, fc[1], nz], r.dist);
       // se rapprocher du bord sans tomber
       this.walkToward(new THREE.Vector3(fc[0] + 0.5 + ax * 0.3, 0, fc[2] + 0.5 + az * 0.3), dt, true);
     } else {
       this.walkToward(fp, dt);
     }
+  }
+  // ne tire que si le bloc tombera exactement dans la cellule voulue
+  buildAt(cell, dist) {
+    const g = this.g, me = this.me;
+    const o = me.eyePos(new THREE.Vector3()), d = me.lookDir(new THREE.Vector3());
+    const pl = g.plan(this.team, o, d, dist);
+    if ((pl.kind === 'air' || pl.kind === 'build') && pl.cell[0] === cell[0] && pl.cell[1] === cell[1] && pl.cell[2] === cell[2]) return g.fire(this.team, false, dist);
+    return false;
   }
   pickAttack(dist) {
     const r = Math.random(), lv = this.level;
