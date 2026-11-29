@@ -62,7 +62,10 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 /* ---------- HUD ---------- */
 #hud { position:fixed; inset:0; pointer-events:none; z-index:5; }
 #cross { position:absolute; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%); }
-#cross::before, #cross::after { content:''; position:absolute; background:#fff; box-shadow:0 0 4px #000; }
+#cross::before, #cross::after { content:''; position:absolute; background:var(--xcol,#fff); box-shadow:0 0 4px #000; }
+#help { position:absolute; right:14px; top:206px; width:300px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:12px; color:var(--mute); }
+#help b { color:var(--ink); font-family:'Chakra Petch'; } #help div { margin:3px 0; }
+#hint { position:absolute; right:14px; top:200px; font:600 11px 'Chakra Petch'; color:var(--mute); opacity:.7; }
 #cross::before { left:12px; top:2px; width:2px; height:22px; } #cross::after { top:12px; left:2px; height:2px; width:22px; }
 #cross.foe::before, #cross.foe::after { background:#ff4060; } #cross.erase::before, #cross.erase::after { background:#ffb0bc; }
 #hitmark { position:absolute; left:50%; top:50%; width:40px; height:40px; transform:translate(-50%,-50%) rotate(45deg); opacity:0; transition:opacity .1s; }
@@ -115,7 +118,7 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 #tFire { right:28px; bottom:110px; width:96px; height:96px; font-size:18px; border-color:var(--me,var(--c1)); }
 .tb.sm { width:62px; height:62px; font-size:11px; } .tb.xs { width:44px; height:44px; font-size:12px; }
 #tWall { right:136px; bottom:96px; } #tJump { right:46px; bottom:24px; } #tZoom { right:136px; bottom:20px; } #tWeap { right:130px; bottom:172px; } #tBlock { right:40px; bottom:222px; } #tPause { left:14px; top:14px; }
-body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8); } body.touch #minimap { width:120px; height:120px; } body.touch #net { display:none; }
+body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8); } body.touch #minimap { width:120px; height:120px; } body.touch #net { display:none; } body.touch #hint, body.touch #help { display:none; }
 @media (max-width:600px) { #score { transform:translateX(-50%) scale(.75); transform-origin:top center; top:8px; } #minimap { width:90px !important; height:90px !important; top:auto; bottom:300px; right:10px; } #timer { top:52px; font-size:11px; } body.touch #bottom { top:80px; transform:translateX(-50%) scale(.7); } }
 .prof { display:flex; align-items:center; gap:14px; } .lvl { width:58px; height:58px; border-radius:14px; background:linear-gradient(135deg,#1aa9d6,#2fd6ff); color:#041018; display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:'Chakra Petch'; }
 .lvl span { font-size:10px; font-weight:700; } .lvl b { font-size:26px; line-height:1; }
@@ -145,6 +148,15 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
   <div id="stats" class="hide"></div>
   <div id="toast"></div>
   <div id="hitdir"></div>
+  <div id="hint">H : aide</div>
+  <div id="help" class="hide">
+    <div><b>ZQSD</b> bouger · <b>Espace</b> sauter</div>
+    <div><b>Clic gauche</b> tirer · <b>Clic droit</b> mur (5)</div>
+    <div><b>1-6 / molette</b> armes · <b>E</b> type de bloc</div>
+    <div><b>R / F</b> distance de pose · <b>C</b> viser</div>
+    <div><b>7 8 9 0</b> messages · <b>Échap</b> pause</div>
+    <div style="margin-top:6px">Tire dans le vide = un bloc. Sur un bloc ennemi = il s’efface. Sur l’adversaire = il est poussé. Tomber = manche perdue.</div>
+  </div>
   <div id="scope"><div class="ring"></div></div>
   <div id="bottom">
     <div id="wname"></div>
@@ -194,6 +206,8 @@ body.touch #bottom { bottom:auto; top:96px; transform:translateX(-50%) scale(.8)
           <label>Volume <span id="volV"></span></label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.5">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="music" style="accent-color:var(--c1)"> Musique d’ambiance</label>
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="voice" style="accent-color:var(--c1)"> Annonceur vocal</label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="invY" style="accent-color:var(--c1)"> Inverser la visée verticale</label>
+          <label style="display:flex;align-items:center;gap:8px">Couleur du viseur <input type="color" id="xcol" value="#ffffff" style="width:44px;height:26px;border:0;background:none;padding:0"></label>
           <label>Qualité graphique</label><select id="quality"><option value="haute">Haute (ombres, pleine résolution)</option><option value="moyenne">Moyenne</option><option value="basse">Basse (sans ombres, plus fluide)</option></select>
         </div>
       </div>

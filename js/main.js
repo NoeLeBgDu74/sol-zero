@@ -16,7 +16,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 // ---------- réglages ----------
 const store = { get(k, d) { try { const v = localStorage.getItem('solzero_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('solzero_' + k, JSON.stringify(v)); } catch (e) { } } };
-const settings = { voice: store.get('voice', true), music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
+const settings = { invY: store.get('invY', false), xcol: store.get('xcol', '#ffffff'), voice: store.get('voice', true), music: store.get('music', true), quality: store.get('quality', 'haute'), name: store.get('name', ''), sens: store.get('sens', 1), fov: store.get('fov', 85), vol: store.get('vol', 0.5) };
 $('name').value = settings.name;
 for (const k of ['sens', 'fov', 'vol']) {
   const el = $(k), lab = $(k + 'V');
@@ -32,6 +32,9 @@ function applyQuality() {
 }
 $('quality').value = settings.quality;
 $('music').checked = settings.music;
+$('invY').checked = settings.invY; $('invY').onchange = () => { settings.invY = $('invY').checked; store.set('invY', settings.invY); };
+$('xcol').value = settings.xcol; document.documentElement.style.setProperty('--xcol', settings.xcol);
+$('xcol').oninput = () => { settings.xcol = $('xcol').value; store.set('xcol', settings.xcol); document.documentElement.style.setProperty('--xcol', settings.xcol); };
 $('voice').checked = settings.voice; setVoice(settings.voice);
 $('voice').onchange = () => { settings.voice = $('voice').checked; store.set('voice', settings.voice); setVoice(settings.voice); };
 $('music').onchange = () => { settings.music = $('music').checked; store.set('music', settings.music); if (game) game.opts.music = settings.music; };
@@ -111,6 +114,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') input.poseDist = Math.min(10, input.poseDist + 1);
   if (e.code === 'KeyF') input.poseDist = Math.max(2, input.poseDist - 1);
   if (e.code === 'Enter') game.restart();
+  if (e.code === 'KeyH') $('help').classList.toggle('hide');
   if (e.code === 'KeyE') { input.btype = (input.btype + 1) % 5; if (input.weapon !== 0) input.weapon = 0; }
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
 });
@@ -129,7 +133,7 @@ addEventListener('mousemove', e => {
   const k = 0.0022 * settings.sens;
   const zk = game && game.zoom > 0.5 ? (game.shownWeapon === 3 ? 0.4 : 0.75) : 1;
   input.mdx += e.movementX; input.mdy += e.movementY;
-  input.yaw -= e.movementX * k * zk; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - e.movementY * k * zk));
+  input.yaw -= e.movementX * k * zk; input.pitch = Math.max(-1.55, Math.min(1.55, input.pitch - e.movementY * k * zk * (settings.invY ? -1 : 1)));
 });
 addEventListener('wheel', e => {
   if (!game || document.pointerLockElement !== canvas) return;
