@@ -276,7 +276,7 @@ function readPad(dt) {
   if (edge(12)) input.poseDist = Math.min(10, input.poseDist + 1);                     // croix haut
   if (edge(13)) input.poseDist = Math.max(2, input.poseDist - 1);                      // croix bas
   if (edge(9)) { if (game?.state.phase === 'over') game.restart(); }                     // Start
-  const out = { f: -ly, r: lx, jump: b(0), fire: t(7) > 0.4, wall: t(6) > 0.4 && !pad.prev.lt, zoom: b(2) || b(10) };
+  const out = { sneak: b(1), f: -ly, r: lx, jump: b(0), fire: t(7) > 0.4, wall: t(6) > 0.4 && !pad.prev.lt, zoom: b(2) || b(10) };
   pad.prev = {}; gp.buttons.forEach((x, i) => pad.prev[i] = x.pressed); pad.prev.lt = t(6) > 0.4;
   return out;
 }
@@ -288,6 +288,7 @@ function frame(now) {
     input.f = locked ? (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) : 0;
     input.r = locked ? (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) : 0;
     input.jump = locked && keys.has('Space');
+    input.sneak = locked && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
     input.fire = locked && mouseL; input.wall = locked && wallClick; wallClick = false;
     input.zoom = locked && keys.has('KeyC');
     if (isTouch) {
@@ -298,7 +299,7 @@ function frame(now) {
     if (gp) {
       if (!locked) $('clickTo').classList.add('hide');
       input.f = Math.max(-1, Math.min(1, input.f + gp.f)); input.r = Math.max(-1, Math.min(1, input.r + gp.r));
-      input.jump ||= gp.jump; input.fire ||= gp.fire; input.wall ||= gp.wall; input.zoom ||= gp.zoom;
+      input.jump ||= gp.jump; input.sneak ||= gp.sneak; input.fire ||= gp.fire; input.wall ||= gp.wall; input.zoom ||= gp.zoom;
     }
     game.update(dt, input);
     input.mdx = 0; input.mdy = 0;

@@ -753,7 +753,7 @@ export class Game {
     // entrées locales
     me.yaw = input.yaw; me.pitch = input.pitch;
     const canMove = st.phase === 'play' || st.phase === 'end' || st.phase === 'over';
-    me.input.f = canMove ? input.f : 0; me.input.r = canMove ? input.r : 0; me.input.jump = canMove && input.jump;
+    me.input.f = canMove ? input.f : 0; me.input.r = canMove ? input.r : 0; me.input.jump = canMove && input.jump; me.input.sneak = !!input.sneak;
     this.poseDist = input.poseDist;
     const wasGround = me.onGround, vy = me.vel.y;
     this.clock += dt;

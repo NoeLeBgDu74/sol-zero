@@ -11,10 +11,10 @@ export class Player {
     this.yaw = 0; this.pitch = 0; this.onGround = false;
     this.input = { f: 0, r: 0, jump: false };
     this.knock = 0; // temps pendant lequel le contrôle au sol est réduit après une poussée
-    this.alive = true;
+    this.alive = true; this.crouch = 0;
   }
   spawn(cell, yaw) { this.pos.set(cell[0] + 0.5, cell[1] + 1.001, cell[2] + 0.5); this.vel.set(0, 0, 0); this.yaw = yaw; this.pitch = -0.15; this.alive = true; this.knock = 0; }
-  eyePos(out = new THREE.Vector3()) { return out.set(this.pos.x, this.pos.y + P.eye, this.pos.z); }
+  eyePos(out = new THREE.Vector3()) { return out.set(this.pos.x, this.pos.y + P.eye - this.crouch * 0.35, this.pos.z); }
   lookDir(out = new THREE.Vector3()) { const cp = Math.cos(this.pitch); return out.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp); }
   box() { return { min: { x: this.pos.x - P.hw, y: this.pos.y, z: this.pos.z - P.hw }, max: { x: this.pos.x + P.hw, y: this.pos.y + P.h, z: this.pos.z + P.hw } }; }
   overlapsCell(x, y, z) { const b = this.box(); return b.max.x > x && b.min.x < x + 1 && b.max.y > y && b.min.y < y + 1 && b.max.z > z && b.min.z < z + 1; }
@@ -28,8 +28,11 @@ export class Player {
     const l = Math.hypot(wx, wz); if (l > 1) { wx /= l; wz /= l; }
     const ctrl = this.onGround ? (this.knock > 0 ? 0.12 : this.onIce ? 0.06 : 1) : P.air;
     const k = Math.min(1, dt * 14 * ctrl);
-    this.vel.x += (wx * P.speed - this.vel.x) * k;
-    this.vel.z += (wz * P.speed - this.vel.z) * k;
+    const sneak = !!inp.sneak && this.onGround && this.knock <= 0;
+    this.crouch += ((inp.sneak ? 1 : 0) - this.crouch) * Math.min(1, dt * 12);
+    const spd = P.speed * (inp.sneak ? 0.38 : 1);
+    this.vel.x += (wx * spd - this.vel.x) * k;
+    this.vel.z += (wz * spd - this.vel.z) * k;
     if (this.knock > 0) this.knock -= dt;
     if (inp.jump && this.onGround) { this.vel.y = P.jump; this.onGround = false; this.jumped = true; }
     this.vel.y -= P.grav * dt; if (this.vel.y < -40) this.vel.y = -40;
@@ -37,8 +40,12 @@ export class Player {
     const n = Math.ceil(Math.max(Math.abs(this.vel.x), Math.abs(this.vel.y), Math.abs(this.vel.z)) * dt / 0.3) || 1;
     const h = dt / n; let ground = false;
     for (let i = 0; i < n; i++) {
-      this.moveAxis('x', this.vel.x * h, world);
-      this.moveAxis('z', this.vel.z * h, world);
+      // accroupi : on ne peut pas quitter le bord (comme se pencher au-dessus du vide)
+      for (const a of ['x', 'z']) {
+        const old = this.pos[a];
+        this.moveAxis(a, this.vel[a] * h, world);
+        if (sneak && !this.groundBelow(world)) { this.pos[a] = old; this.vel[a] = 0; }
+      }
       if (this.moveAxis('y', this.vel.y * h, world) && this.vel.y <= 0) ground = true;
     }
     this.onGround = ground || this.groundBelow(world);
