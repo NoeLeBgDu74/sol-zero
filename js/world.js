@@ -7,6 +7,30 @@ const OFF = 128, SPAN = 256;
 export const key = (x, y, z) => ((x + OFF) * SPAN + (y + OFF)) * SPAN + (z + OFF);
 export const unkey = k => { const z = k % SPAN - OFF; k = (k - (z + OFF)) / SPAN; const y = k % SPAN - OFF; const x = (k - (y + OFF)) / SPAN - OFF; return [x, y, z]; };
 
+// Valeur d'une cellule : équipe (1|2) + 4 départ + 8 rebond + 16 blindé + 32 fissuré
+export const B_START = 4, B_BOUNCE = 8, B_ARMOR = 16, B_CRACK = 32;
+export const BLOCK_TYPES = [
+  { id: 0, name: 'Normal', cost: 1, flag: 0 },
+  { id: 1, name: 'Rebond', cost: 3, flag: B_BOUNCE },
+  { id: 2, name: 'Blindé', cost: 3, flag: B_ARMOR },
+];
+function specialTex(col, kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); const base = new THREE.Color(col);
+  if (kind === 'bounce') {
+    g.fillStyle = '#' + base.clone().multiplyScalar(0.35).getHexString(); g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#7dff9a'; g.strokeStyle = '#7dff9a'; g.lineWidth = 6; g.strokeRect(6, 6, 116, 116);
+    for (const y of [30, 62]) { g.beginPath(); g.moveTo(34, y + 26); g.lineTo(64, y); g.lineTo(94, y + 26); g.stroke(); }
+  } else {
+    g.fillStyle = '#3a3f48'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.06})`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
+    g.strokeStyle = '#' + base.getHexString(); g.lineWidth = 8; g.strokeRect(4, 4, 120, 120);
+    g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 3; g.beginPath(); g.moveTo(10, 10); g.lineTo(118, 118); g.moveTo(118, 10); g.lineTo(10, 118); g.stroke();
+    g.fillStyle = '#9aa3ad'; for (const [x, y] of [[18, 18], [110, 18], [18, 110], [110, 110]]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+    if (kind === 'crack') { g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.beginPath(); g.moveTo(20, 64); g.lineTo(50, 52); g.lineTo(62, 78); g.lineTo(90, 60); g.lineTo(112, 80); g.moveTo(62, 78); g.lineTo(58, 110); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
 function blockTex(col, starter) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -43,6 +67,12 @@ export class World {
       m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
       scene.add(m); this.meshes[team + starter * 4] = m;
     }
+    for (const team of [1, 2]) for (const [flag, kind] of [[B_BOUNCE, 'bounce'], [B_ARMOR, 'armor'], [B_ARMOR | B_CRACK, 'crack']]) {
+      const col = TEAM_COL[team], tex = specialTex(col, kind);
+      const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: kind === 'bounce' ? 0x7dff9a : col, emissiveMap: kind === 'bounce' ? tex : glowTex(col, 0), emissiveIntensity: kind === 'bounce' ? 0.8 : 0.5, roughness: kind === 'bounce' ? 0.4 : 0.35, metalness: kind === 'bounce' ? 0.1 : 0.85 });
+      const m = new THREE.InstancedMesh(geo, mat, 1500); m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
+      scene.add(m); this.meshes[team + flag] = m;
+    }
     this.erosionR = 99;
     this.debris = [];
     this.debrisGeo = new THREE.BoxGeometry(0.33, 0.33, 0.33);
@@ -61,7 +91,7 @@ export class World {
   load(list) { this.cells = new Map(list); this.dirty = true; }
   rebuild() {
     if (!this.dirty) return; this.dirty = false;
-    const counts = { 1: 0, 2: 0, 5: 0, 6: 0 };
+    const counts = {}; for (const v in this.meshes) counts[v] = 0;
     const m4 = new THREE.Matrix4();
     for (const [k, v] of this.cells) {
       const [x, y, z] = unkey(k);
@@ -73,7 +103,7 @@ export class World {
   }
   // Débris qui tombent quand un bloc est effacé / érodé
   crumble(x, y, z, team, n = 6) {
-    const mat = this.meshes[team & 3]?.material || this.meshes[1].material;
+    const mat = this.meshes[team & ~B_START]?.material || this.meshes[team & 3]?.material || this.meshes[1].material;
     for (let i = 0; i < n; i++) {
       const d = new THREE.Mesh(this.debrisGeo, mat);
       d.position.set(x + 0.2 + Math.random() * 0.6, y + 0.2 + Math.random() * 0.6, z + 0.2 + Math.random() * 0.6);

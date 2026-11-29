@@ -1,6 +1,6 @@
 // Cœur du jeu : scène, tirs (construire / effacer / pousser), manches, érosion, réseau (hôte = autorité), HUD, radar.
 import * as THREE from 'three';
-import { World, TEAM_COL, START_CELLS, key, unkey, rayBox } from './world.js';
+import { World, TEAM_COL, START_CELLS, key, unkey, rayBox, BLOCK_TYPES, B_ARMOR, B_CRACK } from './world.js';
 import { Player, P, buildAvatar } from './player.js';
 import { sfx } from './audio.js';
 import { Bot } from './bot.js';
@@ -185,7 +185,7 @@ export class Game {
   checkUnder(changes, team) {
     const v = this.players[3 - team]; if (!changes.length) return;
     const b = v.box(), y = Math.floor(v.pos.y - 0.05);
-    for (const [k] of changes) { const [x, cy, z] = unkey(k); if (cy === y && b.max.x > x && b.min.x < x + 1 && b.max.z > z && b.min.z < z + 1) { this.markHit(3 - team, 'sol'); return; } }
+    for (const [k, nv] of changes) { if (nv) continue; const [x, cy, z] = unkey(k); if (cy === y && b.max.x > x && b.min.x < x + 1 && b.max.z > z && b.min.z < z + 1) { this.markHit(3 - team, 'sol'); return; } }
   }
   causeText(winner) {
     const L = 3 - winner, lh = this.lastHit[L], W = this.names[winner], N = this.names[L];
@@ -246,20 +246,21 @@ export class Game {
     for (const t of [1, 2]) if (this.players[t].overlapsCell(x, y, z)) return false;
     return true;
   }
-  fire(team, wall, poseDist = this.poseDist) {
+  fire(team, wall, poseDist = this.poseDist, bt = 0) {
     const p = this.players[team];
     if (this.state.phase !== 'play' || !p.alive) return false;
-    const cost = wall ? RULES.wallCost : 1;
+    if (wall) bt = 0;
+    const cost = wall ? RULES.wallCost : BLOCK_TYPES[bt].cost;
     if (p.cd > 0) return false;
     if (p.ammo < cost) { if (team === this.me) sfx.dry(); p.cd = 0.2; return false; }
     p.ammo -= cost; p.cd = wall ? RULES.cdWall : RULES.cdShot; if (!wall) p.wid = 0;
     const o = p.eyePos(new THREE.Vector3()), d = p.lookDir(new THREE.Vector3());
     const pl = this.plan(team, o, d, poseDist);
     // départ visuel au bout du canon pour le joueur local
-    this.spawnProj(team, o, d, pl, wall, poseDist, this.auth);
+    this.spawnProj(team, o, d, pl, wall, poseDist, this.auth, bt);
     if (team === this.me) { this.recoil = wall ? 1.4 : 1; (wall ? sfx.wall : sfx.shoot)(); }
     else this.sound3d(wall ? 'wall' : 'shoot', o);
-    if (this.net) this.net.send(this.auth ? { t: 'proj', o: o.toArray(), d: d.toArray(), team, len: pl.dist, w: wall } : { t: 'fire', o: o.toArray(), d: d.toArray(), pd: poseDist, w: wall });
+    if (this.net) this.net.send(this.auth ? { t: 'proj', o: o.toArray(), d: d.toArray(), team, len: pl.dist, w: wall } : { t: 'fire', o: o.toArray(), d: d.toArray(), pd: poseDist, w: wall, bt });
     return true;
   }
   // position du bout du canon (visuel) : arme en vue pour moi, approximation pour l'adversaire
@@ -282,7 +283,7 @@ export class Game {
     vg.group.add(this.mflash); this.mflash.position.copy(vg.muzzle); this.mflash.scale.setScalar(0.25 + Math.random() * 0.1);
     this.mflash.material.rotation = Math.random() * 6; this.mflashT = 0.06;
   }
-  spawnProj(team, o, d, pl, wall, poseDist, auth) {
+  spawnProj(team, o, d, pl, wall, poseDist, auth, bt = 0) {
     const col = TEAM_COL[team];
     const mesh = new THREE.Group();
     const core = new THREE.Mesh(new THREE.BoxGeometry(wall ? 0.32 : 0.2, wall ? 0.32 : 0.2, wall ? 0.32 : 0.2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -297,7 +298,7 @@ export class Game {
     mesh.lookAt(_v.copy(mesh.position).add(d));
     this.scene.add(mesh);
     this.muzzleFlash(team);
-    this.projs.push({ team, pos: o.clone().addScaledVector(d, 0.6), vis, dir: d.clone(), trav: 0.6, mode: pl.kind === 'air' ? 'air' : 'hit', len: pl.dist, poseDist, wall, mesh, core, trail, auth });
+    this.projs.push({ team, pos: o.clone().addScaledVector(d, 0.6), vis, dir: d.clone(), trav: 0.6, mode: pl.kind === 'air' ? 'air' : 'hit', len: pl.dist, poseDist, wall, mesh, core, trail, auth, bt });
   }
   updateProjs(dt) {
     for (let i = this.projs.length - 1; i >= 0; i--) {
@@ -333,21 +334,22 @@ export class Game {
       return true;
     }
     if (bh) {
-      if ((bh.v & 3) === team) { if (bh.prev) this.build(team, bh.prev, pr.dir, pr.wall); }
+      if ((bh.v & 3) === team) { if (bh.prev) this.build(team, bh.prev, pr.dir, pr.wall, pr.bt); }
       else if (bh.v & 4) this.fx('immune', [bh.cell[0] + 0.5, bh.cell[1] + 0.5, bh.cell[2] + 0.5], team);
       else this.erase(team, bh.cell, pr.wall, pr.dir);
       return true;
     }
     if (pr.mode === 'air' && pr.trav + seg >= pr.poseDist) {
       _v.copy(pr.pos).addScaledVector(pr.dir, pr.poseDist - pr.trav);
-      this.build(team, [Math.floor(_v.x), Math.floor(_v.y), Math.floor(_v.z)], pr.dir, pr.wall);
+      this.build(team, [Math.floor(_v.x), Math.floor(_v.y), Math.floor(_v.z)], pr.dir, pr.wall, pr.bt);
       return true;
     }
     return false;
   }
-  build(team, cell, d, wall) {
+  build(team, cell, d, wall, bt = 0) {
+    const val = team | (BLOCK_TYPES[bt]?.flag || 0);
     const changes = [];
-    for (const c of this.shape(cell, d, wall)) if (this.canPlace(...c)) { this.world.set(c[0], c[1], c[2], team); changes.push([key(...c), team]); }
+    for (const c of this.shape(cell, d, wall)) if (this.canPlace(...c)) { this.world.set(c[0], c[1], c[2], val); changes.push([key(...c), val]); }
     if (!changes.length) { this.fx('fizzle', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team); return; }
     this.stats[team].built += changes.length;
     this.applyFx('place', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team, changes);
@@ -357,7 +359,7 @@ export class Game {
     // le tir de mur efface aussi les blocs ennemis voisins (croix)
     const list = wall ? [cell, [cell[0] + 1, cell[1], cell[2]], [cell[0] - 1, cell[1], cell[2]], [cell[0], cell[1] + 1, cell[2]], [cell[0], cell[1] - 1, cell[2]], [cell[0], cell[1], cell[2] + 1], [cell[0], cell[1], cell[2] - 1]] : [cell];
     const changes = [];
-    for (const c of list) { const v = this.world.get(...c); if (v && (v & 3) !== team && !(v & 4)) { this.world.set(c[0], c[1], c[2], 0); changes.push([key(...c), 0, v]); } }
+    for (const c of list) { const v = this.world.get(...c); if (v && (v & 3) !== team && !(v & 4)) { const nv = (v & B_ARMOR) && !(v & B_CRACK) ? v | B_CRACK : 0; this.world.set(c[0], c[1], c[2], nv); changes.push([key(...c), nv, v]); } }
     if (!changes.length) return;
     this.stats[team].erased += changes.length; this.checkUnder(changes, team);
     this.applyFx('erase', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team, changes);
@@ -471,7 +473,9 @@ export class Game {
         const bh = this.world.raycast(pos, d, rem); // le rayon traverse les joueurs
         if (!bh) break;
         if ((bh.v & 3) === team || (bh.v & 4) || pierced >= 3) break;
-        const [x, y, z] = bh.cell; this.world.set(x, y, z, 0); changes.push([key(x, y, z), 0, bh.v]); pierced++;
+        const [x, y, z] = bh.cell;
+        if ((bh.v & B_ARMOR) && !(bh.v & B_CRACK)) { this.world.set(x, y, z, bh.v | B_CRACK); changes.push([key(x, y, z), bh.v | B_CRACK, bh.v]); break; }
+        this.world.set(x, y, z, 0); changes.push([key(x, y, z), 0, bh.v]); pierced++;
         pos.addScaledVector(d, bh.dist + 0.01); rem -= bh.dist + 0.01;
       }
       if (changes.length) {
@@ -531,7 +535,7 @@ export class Game {
   applyFx(kind, at, team, changes) {
     const pos = _v.fromArray(at);
     if (kind === 'place') { this.flash(pos, TEAM_COL[team], 1.6); this.sound3d('place', pos); }
-    else if (kind === 'erase') { for (const [k, , v] of changes) { const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v); } this.flash(pos, 0xff3355, 2); this.sound3d('erase', pos); }
+    else if (kind === 'erase') { for (const [k, nv, v] of changes) { const [x, y, z] = unkey(k); this.world.crumble(x, y, z, v, nv ? 2 : 6); } this.flash(pos, 0xff3355, 2); this.sound3d('erase', pos); }
     else if (kind === 'hit') {
       this.flash(pos, 0xffffff, 2.4);
       if (team === this.me) { this.hitMarkT = 0.25; sfx.hitMark(); } else this.sound3d('hit', pos);
@@ -566,7 +570,7 @@ export class Game {
         case 'p': this.foeTarget.set(m.x, m.y, m.z); this.foeYaw = m.yaw; this.foePitch = m.pitch; this.players[this.foe].wid = m.w; if (this.auth) { const f = this.players[this.foe]; f.pos.set(m.x, m.y, m.z); f.yaw = m.yaw; f.pitch = m.pitch; f.alive = true; } break;
         case 'fire': if (this.auth) {
           const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d).normalize();
-          const pl = this.plan(this.foe, o, d, m.pd); this.spawnProj(this.foe, o, d, pl, m.w, m.pd, true); this.sound3d(m.w ? 'wall' : 'shoot', o);
+          const pl = this.plan(this.foe, o, d, m.pd); this.spawnProj(this.foe, o, d, pl, m.w, m.pd, true, m.bt | 0); this.sound3d(m.w ? 'wall' : 'shoot', o);
         } break;
         case 'use': if (this.auth && this.state.phase === 'play') {
           const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d).normalize();
@@ -604,10 +608,12 @@ export class Game {
     for (const t of [1, 2]) { const p = this.players[t]; p.cd -= dt; if (p.boostT > 0) p.boostT -= dt; p.ammo = Math.min(RULES.ammoMax, p.ammo + RULES.regen * (p.boostT > 0 ? 3 : 1) * dt); }
     if (st.phase !== 'count') me.step(dt, this.world);
     if (me.jumped) { me.jumped = false; sfx.jump(); }
+    if (me.bounced) { me.bounced = false; sfx.bounce?.(); }
     if (!wasGround && me.onGround && vy < -6) sfx.land();
     this.weapon = input.weapon || 0;
     const swapping = this.gunSwap > 0.15 || this.weapon !== this.shownWeapon;
-    if (input.fire && !swapping) { if (this.weapon === 0) this.fire(this.me, false); else this.useWeapon(this.me, this.weapon); }
+    this.btype = input.btype || 0;
+    if (input.fire && !swapping) { if (this.weapon === 0) this.fire(this.me, false, this.poseDist, this.btype); else this.useWeapon(this.me, this.weapon); }
     if (input.wall) this.fire(this.me, true);
     this.stepHook(me, dt);
     // IA
@@ -711,6 +717,7 @@ export class Game {
     this.aim = pl.kind;
     this.ghostCells.forEach(b => b.visible = false); this.target.visible = false;
     const builder = this.weapon === 0 || input.wallHeld;
+    const gcol = input.wallHeld || !this.btype ? TEAM_COL[this.me] : this.btype === 1 ? 0x7dff9a : 0xaab4c0; if (this.ghostCol !== gcol) { this.ghostCol = gcol; this.ghostCells.forEach(b => { b.material.color.setHex(gcol); b.children[0].material.color.setHex(gcol); }); }
     if (!builder) this.aim = 'w';
     if (st_play(this.state) && builder && (pl.kind === 'build' || pl.kind === 'air')) {
       const cells = this.shape(pl.cell, d, input.wallHeld);
@@ -792,6 +799,7 @@ export class Game {
     const segs = $('ammo').children, a = me.ammo;
     for (let i = 0; i < segs.length; i++) segs[i].className = a >= i + 1 ? 'on' : a > i ? 'part' : '';
     $('ammoN').textContent = Math.floor(a);
+    const bt = BLOCK_TYPES[this.btype || 0]; $('btype').textContent = `Bloc : ${bt.name} (${bt.cost}) · E`; $('btype').className = 'bt' + (this.btype || 0);
     $('ammo').classList.toggle('boost', me.boostT > 0);
     const ws = $('weapons').children;
     for (let i = 0; i < ws.length; i++) { ws[i].classList.toggle('on', i === this.weapon); ws[i].classList.toggle('poor', WEAPONS[i].cost > a); }

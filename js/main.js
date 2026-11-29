@@ -40,7 +40,7 @@ const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) $('code').value = urlCode.toUpperCase();
 
 // ---------- entrées ----------
-const input = { mdx: 0, mdy: 0, zoom: false, f: 0, r: 0, jump: false, yaw: 0, pitch: 0, fire: false, wall: false, wallHeld: false, weapon: 0, poseDist: 5 };
+const input = { btype: 0, mdx: 0, mdy: 0, zoom: false, f: 0, r: 0, jump: false, yaw: 0, pitch: 0, fire: false, wall: false, wallHeld: false, weapon: 0, poseDist: 5 };
 const keys = new Set(); let mouseL = false, wallClick = false;
 window.__input = input;
 let wheelAcc = 0, wheelT = 0;
@@ -52,6 +52,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') input.poseDist = Math.min(10, input.poseDist + 1);
   if (e.code === 'KeyF') input.poseDist = Math.max(2, input.poseDist - 1);
   if (e.code === 'Enter') game.restart();
+  if (e.code === 'KeyE') { input.btype = (input.btype + 1) % 3; if (input.weapon !== 0) input.weapon = 0; }
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
 });
 addEventListener('keyup', e => keys.delete(e.code));

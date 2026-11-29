@@ -42,6 +42,12 @@ export class Player {
       if (this.moveAxis('y', this.vel.y * h, world) && this.vel.y <= 0) ground = true;
     }
     this.onGround = ground || this.groundBelow(world);
+    // bloc rebond sous les pieds
+    if (this.onGround && this.vel.y <= 0.1) {
+      const y = Math.floor(this.pos.y - 0.05), b = this.box();
+      for (let x = Math.floor(b.min.x + 0.01); x <= Math.floor(b.max.x - 0.01); x++) for (let z = Math.floor(b.min.z + 0.01); z <= Math.floor(b.max.z - 0.01); z++)
+        if (world.get(x, y, z) & 8) { this.vel.y = 15.5; this.onGround = false; this.bounced = true; break; }
+    }
     if (this.onGround && this.vel.y < 0) this.vel.y = 0;
   }
   groundBelow(world) {

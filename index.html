@@ -99,6 +99,8 @@ input[type=range] { width:100%; accent-color:var(--c1); }
 #scope { position:absolute; inset:0; opacity:0; transition:opacity .1s; background:radial-gradient(circle at center, transparent 0, transparent 31vmin, rgba(0,0,0,.96) 31.4vmin); }
 #scope.on { opacity:1; } #scope .ring { position:absolute; left:50%; top:50%; width:62vmin; height:62vmin; transform:translate(-50%,-50%); border-radius:50%; box-shadow:inset 0 0 40px rgba(0,0,0,.8);
   background:linear-gradient(#000,#000) center/1px 100% no-repeat, linear-gradient(#000,#000) center/100% 1px no-repeat; }
+#btype { font:600 12px 'Chakra Petch'; padding:3px 10px; border-radius:8px; background:var(--panel); border:1px solid var(--line); color:var(--mute); }
+#btype.bt1 { color:#7dff9a; border-color:#7dff9a; } #btype.bt2 { color:#cfd6df; border-color:#cfd6df; }
 #net { position:absolute; left:14px; bottom:14px; font:600 12px 'Chakra Petch'; color:var(--mute); }
 #clickTo { position:fixed; inset:0; z-index:15; display:flex; align-items:center; justify-content:center; background:rgba(5,7,16,.55); cursor:pointer; }
 #clickTo .card { width:min(520px,100%); text-align:center; }
@@ -120,6 +122,7 @@ input[type=range] { width:100%; accent-color:var(--c1); }
   <div id="bottom">
     <div id="wname"></div>
     <div id="weapons"></div>
+    <div id="btype" class="bt0">Bloc : Normal (1) · E</div>
     <div id="ammoWrap"><div id="ammo"></div><span id="ammoN">20</span></div>
   </div>
   <div id="net"></div>
@@ -167,6 +170,7 @@ input[type=range] { width:100%; accent-color:var(--c1); }
             <kbd>1 à 5 / molette</kbd><span>changer d’arme</span>
             <kbd>R / F</kbd><span>distance de pose (+ / −)</span>
             <kbd>C</kbd><span>viser (lunette avec le Rail)</span>
+            <kbd>E</kbd><span>type de bloc : normal · rebond (trampoline) · blindé (2 tirs pour l’effacer)</span>
             <kbd>Échap</kbd><span>pause</span>
           </div>
           <div class="wlist" id="wlist"></div>
