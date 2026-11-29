@@ -847,6 +847,14 @@ export class Game {
     this.shake = Math.max(0, this.shake - dt);
     const sh = this.shake * 0.08;
     this.camera.rotation.set(me.pitch + (Math.random() - 0.5) * sh, me.yaw + (Math.random() - 0.5) * sh, 0);
+    // caméra cinématique : je suis tombé → orbite autour du vainqueur pendant la fin de manche
+    const st2 = this.state;
+    this.deathCam = (st2.phase === 'end' || st2.phase === 'over') && st2.winner && st2.winner !== this.me && me.pos.y < P.fallY + 6;
+    if (this.deathCam) {
+      const w = this.players[st2.winner].pos, t = performance.now() / 1000;
+      this.camera.position.set(w.x + Math.cos(t * 0.5) * 6.5, w.y + 3.2, w.z + Math.sin(t * 0.5) * 6.5);
+      this.camera.lookAt(w.x, w.y + 1.1, w.z);
+    }
     // arme
     const spd = Math.hypot(me.vel.x, me.vel.z);
     this.bob += dt * (me.onGround ? spd * 1.6 : 0);
@@ -870,7 +878,7 @@ export class Game {
     const baseF = this.opts.fov || 80, zf = this.shownWeapon === 3 ? 28 : baseF * 0.75;
     const fov = baseF + (zf - baseF) * this.zoom;
     if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
-    this.gun.visible = !scoped;
+    this.gun.visible = !scoped && !this.deathCam;
     this.gun.position.x -= this.zoom * 0.15; this.gun.position.y += this.zoom * 0.04;
     $('scope').classList.toggle('on', scoped);
     const ammoF = me.ammo / RULES.ammoMax;
@@ -975,7 +983,8 @@ export class Game {
     const ch = $('cross'); ch.className = this.aim === 'player' ? 'foe' : this.aim === 'erase' ? 'erase' : '';
     this.hitMarkT -= dt; $('hitmark').style.opacity = this.hitMarkT > 0 ? 1 : 0;
     // altitude / vide
-    const danger = me.pos.y < -4 ? Math.min(1, (-4 - me.pos.y) / 18) : 0;
+    const danger = this.deathCam ? 0 : me.pos.y < -4 ? Math.min(1, (-4 - me.pos.y) / 18) : 0;
+    $('cross').style.display = $('pose').style.display = this.deathCam ? 'none' : '';
     $('vignette').style.opacity = danger;
     this.mmT = (this.mmT || 0) - dt; if (this.mmT <= 0) { this.mmT = 0.08; this.drawMinimap(); }
   }
