@@ -1,30 +1,45 @@
 # SOL ZÉRO — document de conception
 
+En ligne : https://noelebgdu74.github.io/sol-zero/ (dépôt NoeLeBgDu74/sol-zero, un push sur `main` = publication).
+
 ## Pitch
 FPS en ligne à 2. L'arène flotte au-dessus du vide et il n'y a pas de sol : chacun commence sur **un seul bloc**.
 **Tirer construit** (la balle se fige en bloc de ta couleur), **tirer sur un bloc ennemi l'efface**,
-**toucher l'adversaire le repousse**. Le but : le faire tomber dans le vide.
+**toucher l'adversaire le pousse**. Le but : le faire tomber dans le vide.
 
-## Règles (V1)
-- Départ : 2 blocs de départ à 29 m l'un de l'autre (portée de tir 26 m → il faut construire pour s'approcher).
-  Le bloc de départ ne peut pas être effacé par l'ennemi (seulement par l'érosion).
-- Clic gauche : 1 bloc (1 munition). Clic droit : mur 3×2 (ou plaque 3×3 si on vise sous ses pieds), 5 munitions.
-- Ce que fait la balle dépend de ce qu'elle touche :
-  - son propre bloc → nouveau bloc collé dessus ;
-  - un bloc ennemi → effacé ;
-  - l'adversaire → poussé (pas de points de vie) ;
-  - rien → un bloc se fige à la distance de pose (molette, 2 à 10 m).
-- Munitions : 20 max, recharge 4/s.
-- Érosion : après 60 s, le vide ronge l'arène depuis les bords (rayon 34 m → 2 m en 50 s).
-- Tomber = manche perdue. Premier à 5 manches.
+## Modes
+- **Duel** : fais tomber l'adversaire. Premier à 3, 5 ou 7 manches.
+- **Roi du sommet** : une couronne flotte au centre à 6 m de haut ; la tenir seul 15 s gagne la manche (tomber fait toujours perdre).
+- **Entraînement** contre l'IA (facile / normale / difficile) — elle construit, monte en pilier, se rattrape, pose des murs, efface les blocs gênants, ramasse les orbes.
+- **En ligne** : code de 4 lettres ou lien d'invitation (PeerJS, l'hôte fait autorité). Messages rapides 7 8 9 0, revanche.
 
-## Lisibilité en première personne
-Bloc fantôme d'aperçu, cible rouge sur un bloc ennemi, silhouette de l'adversaire visible à travers les blocs,
-radar vu de dessus, distance de pose affichée près du viseur.
+## Règles
+- Départ : 2 blocs de départ à 29 m (portée 26 m → il faut construire). Le bloc de départ ne s'efface pas (sauf érosion).
+- Bouclier de 8 s au début de chaque manche (aucune poussée).
+- Énergie 20, recharge 4/s (×3 avec une orbe de surcharge, apparition toutes les 14 s au centre).
+- Érosion après 35 / 60 / 100 s : le vide ronge l'arène depuis les bords.
 
-## Feuille de route
-1. **V1** : arène, tirs, poussée, érosion, manches, en ligne (PeerJS, code 4 lettres), IA d'entraînement, sons.
-2. **Mois 1** : réglages d'équilibre, effets, menus, sensibilité, rejouer, statistiques de fin de manche.
-3. **Mois 2** : blocs spéciaux (rebond, glace, explosif, échelle), objets ramassables au centre, arènes à thème.
-4. **Mois 3** : progression (niveaux, tenues, couleurs/skins de blocs), classement, défis.
-5. **Ensuite** : 2v2 / 4 joueurs, mode « tour » (construire le plus haut), relecture des manches, mobile/manette.
+## Armes (1 à 6, molette)
+| Arme | Coût | Effet |
+|---|---|---|
+| Bâtisseur | 1 | construit · efface un bloc ennemi · pousse |
+| Pousseur | 4 | souffle 9 m ; vers le sol = super saut |
+| Bombe | 6 | cloche (trajectoire affichée), efface les blocs ennemis autour, projette |
+| Rail | 5 | rayon 45 m, efface 3 blocs alignés, traverse les joueurs, lunette (C) |
+| Grappin | 3 | s'accroche à un bloc à 30 m et te pose dessus |
+| Aimant | 5 | attire l'adversaire vers toi (au-dessus du vide) |
+Clic droit : mur 3×2 (plaque 3×3 vers le bas), 5 énergie. Touche E : bloc normal / **rebond** (trampoline) / **blindé** (2 tirs).
+
+## Présentation
+Soldat réaliste animé (GLB three.js, bras en cinématique inverse), armes PBR détaillées + mains gantées, 4 ambiances
+(crépuscule, aube, nuit néon, orage avec pluie et éclairs), musique procédurale, pas, vent, flèche d'impact, pseudo,
+silhouette à travers les murs, radar, bilan de fin de match, cause de défaite, tutoriel de première partie.
+Profil local : niveaux/XP, 6 motifs de blocs (visibles en ligne), 11 succès. Manette, tactile, PWA installable, qualité réglable.
+
+## Code
+`js/world.js` grille voxel + DDA + rendu instancié · `player.js` physique · `game.js` règles, tirs, réseau, HUD ·
+`bot.js` IA · `models.js` soldat et armes · `net.js` PeerJS · `audio.js` sons · `main.js` menus/entrées.
+
+## Prochaines idées
+2v2 / 4 joueurs, arènes à obstacles, relecture des manches, classement en ligne, plus de blocs spéciaux (glace, explosif, échelle),
+saisons de motifs, mode « tour » (construire le plus haut).
