@@ -71,6 +71,7 @@ export class Game {
     this.tag.scale.set(1.6, 0.4, 1); this.tag.position.y = 2.3; this.tag.renderOrder = 13; this.tag.userData.isGhost = true; this.avatar.add(this.tag);
     this.drawTag();
     this.tutoT = opts.tuto ? 0 : -1; this.tutoStep = 0;
+    this.sandbox = !!opts.sandbox;
     this.skins = { 1: 0, 2: 0 }; this.skins[this.me] = opts.skin || 0; if (mode === 'solo') this.skins[2] = Math.floor(Math.random() * 3);
     this.world.setSkin(1, this.skins[1]); this.world.setSkin(2, this.skins[2]);
     this.recoil = 0; this.bob = 0;
@@ -227,6 +228,13 @@ export class Game {
     if (a !== 'hasard') return a;
     const list = ['vide', 'piliers', 'archipel', 'ponts']; return list[(this.state.round - 1 + (this.arenaOff ??= Math.floor(Math.random() * 4))) % list.length];
   }
+  // mannequin du bac à sable : sur une petite plateforme ennemie posée au hasard
+  dummySpot() {
+    const x = 2 + Math.floor(Math.random() * 10), z = -6 + Math.floor(Math.random() * 13), y = -1 + Math.floor(Math.random() * 4);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (!this.world.solid(x + i, y, z + j)) { this.world.set(x + i, y, z + j, 2); }
+    if (this.net) this.net.send({ t: 'grid', list: this.world.snapshot() });
+    return [x, y, z];
+  }
   // ---------- manches ----------
   newRound(first) {
     const st = this.state;
@@ -239,6 +247,7 @@ export class Game {
     this.fellSent = false;
     if (this.net && this.auth) { this.net.send({ t: 'grid', list: this.world.snapshot() }); this.net.send({ t: 'spawn' }); this.sendState(); }
     if (this.bot) this.bot.reset();
+    if (this.sandbox) { const d = this.players[2]; d.spawn(this.dummySpot(), Math.PI / 2); }
   }
   markHit(victim, kind) { this.lastHit[victim] = { kind, t: this.clock }; }
   // un bloc effacé était-il sous les pieds de l'adversaire ?
@@ -750,13 +759,20 @@ export class Game {
     if (input.wall) this.fire(this.me, true);
     this.stepHook(me, dt);
     // IA
-    if (this.bot) { this.bot.update(dt); this.stepHook(this.players[2], dt); if (st.phase !== 'count') this.players[2].step(dt, this.world); }
+    if (this.bot) { if (!this.sandbox) this.bot.update(dt); else { const d = this.players[2]; d.input.f = d.input.r = 0; d.input.jump = false; } this.stepHook(this.players[2], dt); if (st.phase !== 'count') this.players[2].step(dt, this.world); }
+    // bac à sable : énergie infinie, pas d'érosion, on réapparaît au lieu de perdre
+    if (this.sandbox) {
+      me.ammo = RULES.ammoMax; st.eroS = 1e9; if (st.phase === 'play') st.t = Math.min(st.t, 30) + (st.t < RULES.shield ? 0 : 0); st.t = Math.max(st.t, RULES.shield + 0.01);
+      if (me.pos.y < P.fallY) { me.spawn(START_CELLS[this.me], START_YAW[this.me]); input.yaw = me.yaw; this.toast('Tu es tombé — retour au départ'); sfx.fall(); }
+      const d = this.players[2];
+      if (d.pos.y < P.fallY) { this.dummyFalls = (this.dummyFalls || 0) + 1; d.spawn(this.dummySpot(), Math.PI / 2); d.vel.set(0, 0, 0); this.toast(`🎯 Mannequin éjecté ! (${this.dummyFalls})`); sfx.win(); }
+    }
     // chute
-    if (me.pos.y < P.fallY && st.phase === 'play') {
+    if (me.pos.y < P.fallY && st.phase === 'play' && !this.sandbox) {
       if (this.auth) { this.endRound(this.foe); sfx.fall(); }
       else if (!this.fellSent) { this.fellSent = true; this.net.send({ t: 'fell' }); sfx.fall(); }
     }
-    if (this.bot && this.players[2].pos.y < P.fallY && st.phase === 'play') this.endRound(1);
+    if (this.bot && !this.sandbox && this.players[2].pos.y < P.fallY && st.phase === 'play') this.endRound(1);
     // autorité : phases et érosion
     if (this.auth) {
       if (st.phase === 'count' && st.t >= RULES.countdown) { st.phase = 'play'; st.t = 0; this.sendState(); }

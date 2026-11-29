@@ -177,6 +177,7 @@ function quit(msg) {
   $('menu').classList.remove('hide');
   $('err').textContent = msg || '';
 }
+$('bSand').onclick = () => { initAudio(); setVolume(settings.vol); net = null; start('solo', { name1: myName(), name2: 'Mannequin', sandbox: true, difficulty: 0, gameMode: 'duel' }); game.toast('🧪 Bac à sable : énergie infinie, essaie toutes les armes sur le mannequin'); };
 $('bSolo').onclick = () => { initAudio(); setVolume(settings.vol); net = null; start('solo', { name1: myName(), name2: ['IA facile', 'IA', 'IA difficile'][+$('diff').value], difficulty: +$('diff').value }); };
 $('bHost').onclick = async () => {
   initAudio(); setVolume(settings.vol); $('err').textContent = '';
