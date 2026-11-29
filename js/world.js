@@ -8,16 +8,27 @@ export const key = (x, y, z) => ((x + OFF) * SPAN + (y + OFF)) * SPAN + (z + OFF
 export const unkey = k => { const z = k % SPAN - OFF; k = (k - (z + OFF)) / SPAN; const y = k % SPAN - OFF; const x = (k - (y + OFF)) / SPAN - OFF; return [x, y, z]; };
 
 // Valeur d'une cellule : équipe (1|2) + 4 départ + 8 rebond + 16 blindé + 32 fissuré
-export const B_START = 4, B_BOUNCE = 8, B_ARMOR = 16, B_CRACK = 32;
+export const B_START = 4, B_BOUNCE = 8, B_ARMOR = 16, B_CRACK = 32, B_ICE = 64, B_EXPLO = 128;
 export const BLOCK_TYPES = [
   { id: 0, name: 'Normal', cost: 1, flag: 0 },
   { id: 1, name: 'Rebond', cost: 3, flag: B_BOUNCE },
   { id: 2, name: 'Blindé', cost: 3, flag: B_ARMOR },
+  { id: 3, name: 'Glace', cost: 2, flag: B_ICE },
+  { id: 4, name: 'Explosif', cost: 4, flag: B_EXPLO },
 ];
 function specialTex(col, kind) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'); const base = new THREE.Color(col);
-  if (kind === 'bounce') {
+  if (kind === 'ice') {
+    const gr = g.createLinearGradient(0, 0, 128, 128); gr.addColorStop(0, '#d9f4ff'); gr.addColorStop(1, '#7cc6ea'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2; for (let i = 0; i < 6; i++) { g.beginPath(); const x = Math.random() * 128, y = Math.random() * 128; g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 50); g.stroke(); }
+    g.strokeStyle = '#' + base.getHexString(); g.lineWidth = 6; g.strokeRect(4, 4, 120, 120);
+  } else if (kind === 'explo') {
+    g.fillStyle = '#2a0d0d'; g.fillRect(0, 0, 128, 128);
+    g.save(); g.beginPath(); g.rect(10, 10, 108, 108); g.clip(); g.fillStyle = '#e8b21a'; for (let i = -128; i < 256; i += 28) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 14, 0); g.lineTo(i + 142, 128); g.lineTo(i + 128, 128); g.fill(); } g.restore();
+    g.fillStyle = '#d11f2a'; g.beginPath(); g.arc(64, 64, 24, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 64, 66);
+    g.strokeStyle = '#' + base.getHexString(); g.lineWidth = 6; g.strokeRect(4, 4, 120, 120);
+  } else if (kind === 'bounce') {
     g.fillStyle = '#' + base.clone().multiplyScalar(0.35).getHexString(); g.fillRect(0, 0, 128, 128);
     g.fillStyle = '#7dff9a'; g.strokeStyle = '#7dff9a'; g.lineWidth = 6; g.strokeRect(6, 6, 116, 116);
     for (const y of [30, 62]) { g.beginPath(); g.moveTo(34, y + 26); g.lineTo(64, y); g.lineTo(94, y + 26); g.stroke(); }
@@ -81,9 +92,11 @@ export class World {
       m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
       scene.add(m); this.meshes[team + starter * 4] = m;
     }
-    for (const team of [1, 2]) for (const [flag, kind] of [[B_BOUNCE, 'bounce'], [B_ARMOR, 'armor'], [B_ARMOR | B_CRACK, 'crack']]) {
+    for (const team of [1, 2]) for (const [flag, kind] of [[B_BOUNCE, 'bounce'], [B_ARMOR, 'armor'], [B_ARMOR | B_CRACK, 'crack'], [B_ICE, 'ice'], [B_EXPLO, 'explo']]) {
       const col = TEAM_COL[team], tex = specialTex(col, kind);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: kind === 'bounce' ? 0x7dff9a : col, emissiveMap: kind === 'bounce' ? tex : glowTex(col, 0), emissiveIntensity: kind === 'bounce' ? 0.8 : 0.5, roughness: kind === 'bounce' ? 0.4 : 0.35, metalness: kind === 'bounce' ? 0.1 : 0.85 });
+      const mat = kind === 'ice' ? new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.05, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.88, emissive: 0x9fdcff, emissiveIntensity: 0.15 })
+        : kind === 'explo' ? new THREE.MeshStandardMaterial({ map: tex, emissive: 0xff3020, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.5, metalness: 0.3 })
+        : new THREE.MeshStandardMaterial({ map: tex, emissive: kind === 'bounce' ? 0x7dff9a : col, emissiveMap: kind === 'bounce' ? tex : glowTex(col, 0), emissiveIntensity: kind === 'bounce' ? 0.8 : 0.5, roughness: kind === 'bounce' ? 0.4 : 0.35, metalness: kind === 'bounce' ? 0.1 : 0.85 });
       const m = new THREE.InstancedMesh(geo, mat, 1500); m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false;
       scene.add(m); this.meshes[team + flag] = m;
     }

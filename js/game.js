@@ -1,6 +1,6 @@
 // Cœur du jeu : scène, tirs (construire / effacer / pousser), manches, érosion, réseau (hôte = autorité), HUD, radar.
 import * as THREE from 'three';
-import { World, TEAM_COL, START_CELLS, key, unkey, rayBox, BLOCK_TYPES, B_ARMOR, B_CRACK } from './world.js';
+import { World, TEAM_COL, START_CELLS, key, unkey, rayBox, BLOCK_TYPES, B_ARMOR, B_CRACK, B_EXPLO } from './world.js';
 import { Player, P, buildAvatar } from './player.js';
 import { sfx, setWind, setMusic } from './audio.js';
 import { Bot } from './bot.js';
@@ -455,6 +455,23 @@ export class Game {
     this.stats[team].erased += changes.length; this.checkUnder(changes, team);
     this.applyFx('erase', [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team, changes);
     if (this.net) this.net.send({ t: 'b', c: changes, fx: 'erase', at: [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5], team });
+    for (const [k, nv, v] of changes) if (!nv && (v & B_EXPLO)) { const [x, y, z] = unkey(k); this.blockBlast(team, new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5)); }
+  }
+  // bloc explosif touché : explosion qui efface tout autour (sauf blocs de départ) et projette les deux joueurs
+  blockBlast(team, at) {
+    const changes = [], r = 1.9;
+    for (let x = Math.floor(at.x - r); x <= Math.floor(at.x + r); x++) for (let y = Math.floor(at.y - r); y <= Math.floor(at.y + r); y++) for (let z = Math.floor(at.z - r); z <= Math.floor(at.z + r); z++) {
+      const v = this.world.get(x, y, z); if (!v || (v & 4)) continue;
+      if (Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y, z + 0.5 - at.z) > r) continue;
+      this.world.set(x, y, z, 0); changes.push([key(x, y, z), 0, v]);
+    }
+    for (const t of [1, 2]) {
+      const p = this.players[t], c = p.pos.clone(); c.y += 0.9; const dv = c.sub(at), dist = dv.length();
+      if (dist < 4.2) { const k = 7 + 10 * (1 - dist / 4.2), hl = Math.hypot(dv.x, dv.z) || 1; this.applyPush(t, dv.x / hl * k, 5 + k * 0.4, dv.z / hl * k, 'bombe'); }
+    }
+    this.applyFx('boom', at.toArray(), team, changes);
+    if (this.net) this.net.send({ t: 'b', c: changes, fx: 'boom', at: at.toArray(), team });
+    for (const [k, , v] of changes) if (v & B_EXPLO) { const [x, y, z] = unkey(k); setTimeout(() => this.blockBlast(team, new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5)), 120); } // réaction en chaîne
   }
   // ---------- armes secondaires ----------
   useWeapon(team, wid) {
@@ -554,6 +571,7 @@ export class Game {
     if (dist < 4.8) { const k = 6 + 11 * (1 - dist / 4.8); const hl = Math.hypot(dv.x, dv.z) || 1; this.applyPush(foeT, dv.x / hl * k, 4 + k * 0.4, dv.z / hl * k, 'bombe'); this.stats[team].hits++; }
     this.applyFx('boom', at.toArray(), team, changes);
     if (this.net) this.net.send({ t: 'b', c: changes, fx: 'boom', at: at.toArray(), team });
+    for (const [k, , v] of changes) if (v & B_EXPLO) { const [x, y, z] = unkey(k); setTimeout(() => this.blockBlast(team, new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5)), 120); }
   }
   resolveWeapon(team, wid, o, d) {
     const W = WEAPONS[wid], foeT = 3 - team, foe = this.players[foeT];
@@ -832,7 +850,7 @@ export class Game {
     this.aim = pl.kind;
     this.ghostCells.forEach(b => b.visible = false); this.target.visible = false;
     const builder = this.weapon === 0 || input.wallHeld;
-    const gcol = input.wallHeld || !this.btype ? TEAM_COL[this.me] : this.btype === 1 ? 0x7dff9a : 0xaab4c0; if (this.ghostCol !== gcol) { this.ghostCol = gcol; this.ghostCells.forEach(b => { b.material.color.setHex(gcol); b.children[0].material.color.setHex(gcol); }); }
+    const gcol = input.wallHeld || !this.btype ? TEAM_COL[this.me] : [0, 0x7dff9a, 0xaab4c0, 0xbfeaff, 0xff4a3a][this.btype]; if (this.ghostCol !== gcol) { this.ghostCol = gcol; this.ghostCells.forEach(b => { b.material.color.setHex(gcol); b.children[0].material.color.setHex(gcol); }); }
     if (!builder) this.aim = 'w';
     if (st_play(this.state) && builder && (pl.kind === 'build' || pl.kind === 'air')) {
       const cells = this.shape(pl.cell, d, input.wallHeld);

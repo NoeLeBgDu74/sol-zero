@@ -26,7 +26,7 @@ export class Player {
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     let wx = -s * inp.f + c * inp.r, wz = -c * inp.f - s * inp.r;
     const l = Math.hypot(wx, wz); if (l > 1) { wx /= l; wz /= l; }
-    const ctrl = this.onGround ? (this.knock > 0 ? 0.12 : 1) : P.air;
+    const ctrl = this.onGround ? (this.knock > 0 ? 0.12 : this.onIce ? 0.06 : 1) : P.air;
     const k = Math.min(1, dt * 14 * ctrl);
     this.vel.x += (wx * P.speed - this.vel.x) * k;
     this.vel.z += (wz * P.speed - this.vel.z) * k;
@@ -47,6 +47,12 @@ export class Player {
       const y = Math.floor(this.pos.y - 0.05), b = this.box();
       for (let x = Math.floor(b.min.x + 0.01); x <= Math.floor(b.max.x - 0.01); x++) for (let z = Math.floor(b.min.z + 0.01); z <= Math.floor(b.max.z - 0.01); z++)
         if (world.get(x, y, z) & 8) { this.vel.y = 15.5; this.onGround = false; this.bounced = true; break; }
+    }
+    // glace sous les pieds
+    this.onIce = false;
+    if (this.onGround) {
+      const y = Math.floor(this.pos.y - 0.05), b = this.box();
+      for (let x = Math.floor(b.min.x + 0.01); x <= Math.floor(b.max.x - 0.01); x++) for (let z = Math.floor(b.min.z + 0.01); z <= Math.floor(b.max.z - 0.01); z++) if (world.get(x, y, z) & 64) this.onIce = true;
     }
     if (this.onGround && this.vel.y < 0) this.vel.y = 0;
   }

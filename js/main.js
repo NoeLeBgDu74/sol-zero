@@ -109,7 +109,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') input.poseDist = Math.min(10, input.poseDist + 1);
   if (e.code === 'KeyF') input.poseDist = Math.max(2, input.poseDist - 1);
   if (e.code === 'Enter') game.restart();
-  if (e.code === 'KeyE') { input.btype = (input.btype + 1) % 3; if (input.weapon !== 0) input.weapon = 0; }
+  if (e.code === 'KeyE') { input.btype = (input.btype + 1) % 5; if (input.weapon !== 0) input.weapon = 0; }
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -218,7 +218,7 @@ if (isTouch) {
   btn('tJump', () => touch.jump = true, () => touch.jump = false);
   btn('tZoom', () => touch.zoom = !touch.zoom);
   btn('tWeap', () => input.weapon = (input.weapon + 1) % WEAPONS.length);
-  btn('tBlock', () => { input.btype = (input.btype + 1) % 3; input.weapon = 0; });
+  btn('tBlock', () => { input.btype = (input.btype + 1) % 5; input.weapon = 0; });
   btn('tPause', () => { $('clickTo').classList.remove('hide'); });
   tz.addEventListener('touchstart', e => {
     for (const t of e.changedTouches) {
@@ -263,7 +263,7 @@ function readPad(dt) {
   input.mdx += rx * 6; input.mdy += ry * 6;
   if (edge(4)) input.weapon = (input.weapon + WEAPONS.length - 1) % WEAPONS.length;  // LB
   if (edge(5)) input.weapon = (input.weapon + 1) % WEAPONS.length;                     // RB
-  if (edge(3)) { input.btype = (input.btype + 1) % 3; input.weapon = 0; }              // Y
+  if (edge(3)) { input.btype = (input.btype + 1) % 5; input.weapon = 0; }              // Y
   if (edge(12)) input.poseDist = Math.min(10, input.poseDist + 1);                     // croix haut
   if (edge(13)) input.poseDist = Math.max(2, input.poseDist - 1);                      // croix bas
   if (edge(9)) { if (game?.state.phase === 'over') game.restart(); }                     // Start
